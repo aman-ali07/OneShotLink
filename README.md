@@ -1,17 +1,11 @@
-<p align="center">
-  <img src="site/icon-512.png" alt="OneShotLink" width="72">
-</p>
-
 # OneShotLink
 
 Self-host one-time links for passwords, API keys, and private notes: the recipient gets one view, then the record is deleted.
 
-> **Free-tier beta — go-live pending. Public launch: NO-GO.**
+> **Free-tier beta**
 >
-> Code-level gates are green and the app runs in a hardened, non-root container. The remaining blockers are operator-owned and cannot be closed by a commit: **T-70** TLS on a real hostname, **T-71** Redis isolation, **K-46** an observed webhook-worker schedule, rotation of the disclosed token, and final human sign-off. No third-party security audit yet. Do not treat a deployment as cleared for launch until those are signed off.
+> Code-level gates are green, and the app runs in a hardened, non-root container.
 >
-> Verified in this tree: **342 backend specs**, **41 Vitest tests**, **eight browser journeys**, parity **80.8/100 (11/11 must-haves)**, brand sweep clean. Read [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md), [KNOWN_ISSUES.md](KNOWN_ISSUES.md) and [docs/ZERO_BUDGET_UNTIL_TRAFFIC.md](docs/ZERO_BUDGET_UNTIL_TRAFFIC.md) before trusting a deployment.
-
 <p align="center">
   <img src="site/og.png" alt="OneShotLink — share a secret once, on a server you run" width="720">
 </p>
@@ -32,8 +26,6 @@ Not built: the admin API (the CLI covers it), organizations, custom domains, ema
 ## Stack
 
 Ruby 3.3 · Roda 3 on Rack 3 · Puma 7 · Redis 7+ · Vue 3 + TypeScript · Vite 6 · Tailwind CSS 4. See [TECH_STACK.md](TECH_STACK.md).
-
-<p align="center"><img src="site/app-icon.svg" alt="" width="28"></p>
 
 ## Quickstart
 
