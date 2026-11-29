@@ -97,6 +97,16 @@ try {
         break;
       }
     }
+    // Burn uses an in-app two-step confirmation, not window.confirm.
+    await page.waitForFunction(() => document.body.innerText.includes("Confirm destroy"), { timeout: 10000 });
+    const confirmButtons = await page.$$("button");
+    for (const button of confirmButtons) {
+      const text = await button.evaluate((el) => el.textContent || "");
+      if (text.includes("Confirm destroy")) {
+        await button.click();
+        break;
+      }
+    }
     await page.waitForFunction(() => document.body.innerText.includes("Destroyed by you"), { timeout: 10000 });
 
     // The burned link is already terminal: the non-consuming preview detects

@@ -55,6 +55,21 @@ module Onetime
       return items
     LUA
 
+    # A late status write must not recreate a torn-down delivery hash, and must
+    # not extend the seven-day expiry a live record already carries. Only a hash
+    # left with no TTL gets one, so a mark can never leave a permanent record.
+    # ARGV[1] is DELIVERY_TTL; the rest are field/value pairs.
+    MARK_SCRIPT = <<~LUA
+      if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
+      for i = 2, #ARGV, 2 do
+        redis.call('HSET', KEYS[1], ARGV[i], ARGV[i + 1])
+      end
+      if redis.call('TTL', KEYS[1]) == -1 then
+        redis.call('EXPIRE', KEYS[1], ARGV[1])
+      end
+      return 1
+    LUA
+
     module_function
 
     def key(id) = "#{ENDPOINT_PREFIX}#{id}"
@@ -168,7 +183,9 @@ module Onetime
         end
       end
     rescue StandardError => e
-      # A notification failure must never break the secret/request contract.
+      # A notification failure must never break the secret/request contract,
+      # but it must not disappear into a log line either (B20).
+      Metrics.best_effort_failure("webhook")
       Onetime.logger.warn("webhook.emit_failed class=#{e.class}")
     end
 
@@ -178,7 +195,16 @@ module Onetime
         CLAIM_SCRIPT, keys: [QUEUE_KEY],
         argv: [now.to_s, limit.to_s, (now - QUEUE_TTL).to_s]
       )
-      items.map { |item| JSON.parse(item) }
+      # One malformed queue member must not abort the whole batch: drop it and
+      # keep the valid deliveries. Log the class only — never the member body,
+      # which contains a live bearer capability in its payload.
+      items.filter_map do |item|
+        JSON.parse(item)
+      rescue JSON::ParserError => e
+        Metrics.best_effort_failure("webhook")
+        Onetime.logger.warn("webhook.claim_malformed class=#{e.class}")
+        nil
+      end
     end
 
     # Returns :delivered, :skipped, :retrying or :failed.
@@ -198,13 +224,32 @@ module Onetime
       return :skipped if endpoint.empty?
 
       record = Store.redis.hgetall(delivery_key(id))
+      # Endpoint teardown (or expiry) can leave a queue item whose delivery
+      # record is gone. Without an attempts counter a retry would start at 0
+      # forever, re-queuing the capability until the queue TTL drops it.
+      return :skipped if record.empty?
+
       attempts = record.fetch("attempts", "0").to_i + 1
       inflight = "#{INFLIGHT_PREFIX}#{id}:#{attempts}"
       unless Store.redis.set(inflight, "1", nx: true, ex: INFLIGHT_TTL)
         return :skipped
       end
 
-      secret = Crypto.decrypt(JSON.parse(endpoint.fetch("signing_secret")))
+      # A worker may still hold the old SECRET immediately after rotation.
+      # That is a transient key mismatch, not a bad destination: release the
+      # attempt lock and re-queue with backoff instead of losing the event.
+      secret = begin
+        Crypto.decrypt(JSON.parse(endpoint.fetch("signing_secret")))
+      rescue Onetime::Error, JSON::ParserError, KeyError => e
+        Store.redis.del(inflight)
+        if attempts < MAX_ATTEMPTS
+          Store.redis.zadd(QUEUE_KEY, Time.now.to_f + (60 * attempts), JSON.generate(item))
+          mark(id, :retrying, e.class.to_s, attempts: attempts, code: nil)
+          return :retrying
+        end
+        mark(id, :failed, e.class.to_s, attempts: attempts, code: nil)
+        return :failed
+      end
       signature = OpenSSL::HMAC.hexdigest("SHA256", secret, item.fetch("payload"))
 
       uri = URI.parse(endpoint.fetch("url"))
@@ -361,7 +406,9 @@ module Onetime
       fields["attempts"] = attempts.to_s if attempts
       fields["response_code"] = code.to_s if code
       fields["last_error"] = error.to_s if error
-      Store.redis.hset(delivery_key(id), fields)
+      argv = [DELIVERY_TTL.to_s]
+      fields.each { |name, value| argv << name << value.to_s }
+      Store.redis.eval(MARK_SCRIPT, keys: [delivery_key(id)], argv: argv)
       status
     end
   end

@@ -11,6 +11,11 @@ module Onetime
     module Customer
       INDEX_PREFIX = "customer:index:"
 
+      # The role is inert today (no web route consumes it), but it is echoed in
+      # API responses. Bound the vocabulary at the model boundary so a crafted
+      # write cannot plant a privilege string for a future reader.
+      ALLOWED_ROLES = %w[customer admin].freeze
+
       # Verified when the email is unknown so sign-in latency does not reveal
       # whether an account exists. This hash is not usable for any account.
       DUMMY_PASSWORD_HASH = "$argon2id$v=19$m=65536,t=3,p=2$kRpHDNnnm9xtXTuJlEV+wA$nEp2M4MNhO8Im2zDbJRH3usyGjMFX5EMv2rJeswGICw"
@@ -42,6 +47,7 @@ module Onetime
       end
 
       def create(email:, password_hash:, role: "customer")
+        validate_role!(role)
         email = normalize_email(email)
         id = Ids.extid
         created_at = Time.now.to_i
@@ -86,8 +92,16 @@ module Onetime
       end
 
       def update_role(customer_id, role)
+        validate_role!(role)
         Store.redis.hset(key(customer_id), "role", role)
       end
+
+      def validate_role!(role)
+        return if ALLOWED_ROLES.include?(role.to_s)
+
+        raise ValidationError, "role must be customer or admin"
+      end
+      private_class_method :validate_role!
 
       # Only fields safe to return from the API.
       def public_view(customer)

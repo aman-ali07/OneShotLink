@@ -259,6 +259,27 @@ RSpec.describe "Incoming secret requests" do
     end
   end
 
+  it "does not orphan an answer when the request is retired before the write" do
+    with_env("AUTH_MODE" => "simple") do
+      signup
+      key = create_request["request_key"]
+      submission_key = Onetime::Models::SecretRequest.submission_key(key)
+
+      original = Onetime::Models::SecretRequest.method(:submit)
+      allow(Onetime::Models::SecretRequest).to receive(:submit) do |k, raw, ttl:|
+        # The reveal wins the race: it consumes-and-retires the object in the
+        # window between the TTL read and the submission write. Without the
+        # atomic guard the SET NX below would strand an unreadable ciphertext.
+        Onetime::Store.redis.del(Onetime::Models::SecretRequest.object_key(k))
+        original.call(k, raw, ttl: ttl)
+      end
+
+      expect { Onetime::Logic::SubmitToRequest.new(key: key, secret: "orphan").call }
+        .to raise_error(Onetime::NotFound)
+      expect(Onetime::Store.redis.exists?(submission_key)).to be(false)
+    end
+  end
+
   it "retires the request link after a reveal so it cannot be replayed" do
     with_env("AUTH_MODE" => "simple") do
       signup

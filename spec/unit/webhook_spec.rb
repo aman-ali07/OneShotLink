@@ -156,6 +156,41 @@ RSpec.describe Onetime::Webhook do
       expect(described_class.deliver(item)).to eq(:skipped)
       expect(Onetime::Store.redis.exists?(delivery_key)).to be(false)
     end
+
+    it "reapplies a delivery TTL when a mark finds a hash whose expiry lapsed" do
+      with_env("WEBHOOK_ALLOW_PRIVATE" => "true") do
+        server = TCPServer.new("127.0.0.1", 0)
+        port = server.addr[1]
+        thread = Thread.new do
+          socket = server.accept
+          socket.gets until (line = socket.gets).nil? || line == "\r\n"
+          socket.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+          socket.close
+        end
+
+        begin
+          described_class.create(owner_id: "cust-late-mark", url: "http://127.0.0.1:#{port}/hook",
+                                 events: ["secret.created"])
+          described_class.emit("secret.created", owner_id: "cust-late-mark",
+                               data: { identifier: "x", kind: "text", ttl: 60 })
+          item = described_class.claim.first
+          key = described_class.delivery_key(item.fetch("delivery_id"))
+          expect(Onetime::Store.redis.ttl(key)).to be > 0
+
+          # The hash survives but its expiry is gone — exactly the shape a bare
+          # HSET from a late mark would leave behind permanently.
+          Onetime::Store.redis.persist(key)
+          expect(Onetime::Store.redis.ttl(key)).to eq(-1)
+
+          expect(described_class.deliver(item)).to eq(:delivered)
+          expect(Onetime::Store.redis.exists?(key)).to be(true)
+          expect(Onetime::Store.redis.ttl(key)).to be_between(1, described_class::DELIVERY_TTL)
+        ensure
+          thread.kill
+          server.close
+        end
+      end
+    end
   end
 
   describe "deliveries" do
@@ -298,6 +333,84 @@ RSpec.describe Onetime::Webhook do
           thread.kill
           server.close
         end
+      end
+    end
+  end
+
+  describe "best-effort failure accounting" do
+    it "counts a swallowed emit failure and publishes the webhook label" do
+      allow(Onetime::Store.redis).to receive(:pipelined).and_raise(StandardError, "boom")
+      Onetime::Metrics.reset!
+
+      expect do
+        described_class.emit("secret.created", owner_id: "cust-counter", data: { identifier: "x" })
+      end.not_to raise_error
+      expect(Onetime::Metrics.snapshot[:best_effort_failures]["webhook"]).to eq(1)
+      expect(Onetime::Metrics.render).to include('onetime_best_effort_failures_total{operation="webhook"} 1')
+    end
+
+    it "skips a malformed queue member without losing the valid ones" do
+      valid = JSON.generate("delivery_id" => "d-ok", "endpoint_id" => "e-ok", "payload" => "{}")
+      allow(Onetime::Store.redis).to receive(:eval).and_return(["not json", valid])
+
+      expect { described_class.claim(limit: 10) }.not_to raise_error
+      expect(described_class.claim(limit: 10)).to eq([JSON.parse(valid)])
+    end
+  end
+
+  describe "rotation race on signing secrets" do
+    # A torn-down delivery hash used to reset attempts to 0 on every pass and
+    # re-queue the item forever until the queue TTL finally dropped it.
+    it "skips a queue item whose delivery hash is gone" do
+      with_env("WEBHOOK_ALLOW_PRIVATE" => "true") do
+        endpoint = described_class.create(
+          owner_id: "cust-torn-down", url: "http://127.0.0.1:9/hook", events: ["secret.created"]
+        )
+        described_class.emit("secret.created", owner_id: "cust-torn-down",
+                             data: { identifier: "torn-1", kind: "text", ttl: 60 })
+        item = described_class.claim.first
+        Onetime::Store.redis.del(described_class.delivery_key(item.fetch("delivery_id")))
+        queued_before = Onetime::Store.redis.zcard(described_class::QUEUE_KEY)
+
+        expect(described_class.deliver(item)).to eq(:skipped)
+        expect(Onetime::Store.redis.zcard(described_class::QUEUE_KEY)).to eq(queued_before)
+      end
+    end
+
+    it "requeues a delivery whose signing secret cannot be decrypted (SA-65)" do
+      with_env("WEBHOOK_ALLOW_PRIVATE" => "true") do
+        endpoint = described_class.create(
+          owner_id: "cust-rotation", url: "http://127.0.0.1:9/hook", events: ["secret.created"]
+        )
+        described_class.emit("secret.created", owner_id: "cust-rotation",
+                             data: { identifier: "rotation-1", kind: "text", ttl: 60 })
+        item = described_class.claim.first
+        # Simulates a worker still holding the old SECRET after rotation.
+        Onetime::Store.redis.hset(described_class.key(endpoint[:id]), "signing_secret", "not-a-ciphertext")
+
+        expect(described_class.deliver(item)).to eq(:retrying)
+        expect(Onetime::Store.redis.zcard(described_class::QUEUE_KEY)).to be >= 1
+      end
+    end
+
+    # Fails before the fix: Hash#fetch raises KeyError, which fell through to
+    # the outer rescue and marked the delivery :failed instead of re-queuing.
+    it "retries when the signing secret field is missing" do
+      with_env("WEBHOOK_ALLOW_PRIVATE" => "true") do
+        endpoint = described_class.create(
+          owner_id: "cust-missing-secret", url: "http://127.0.0.1:9/hook", events: ["secret.created"]
+        )
+        described_class.emit("secret.created", owner_id: "cust-missing-secret",
+                             data: { identifier: "missing-1", kind: "text", ttl: 60 })
+        item = described_class.claim.first
+        delivery_key = described_class.delivery_key(item.fetch("delivery_id"))
+
+        # A field dropped by a partial write is a transient key problem, not a
+        # bad destination: treat it like the rotation race and re-queue it.
+        Onetime::Store.redis.hdel(described_class.key(endpoint[:id]), "signing_secret")
+
+        expect(described_class.deliver(item)).to eq(:retrying)
+        expect(Onetime::Store.redis.hgetall(delivery_key)["status"]).to eq("retrying")
       end
     end
   end

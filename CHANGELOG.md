@@ -9,6 +9,116 @@ older entries are point-in-time snapshots; the current total is recorded in `TES
 
 ## [Unreleased]
 
+### Zero-budget posture (2026-11-29) — documented, no deploy
+
+- Six parallel read-only research lanes produced `docs/ZERO_BUDGET_UNTIL_TRAFFIC.md`: ranked $0
+  workarounds for TLS/hostname, Redis isolation, webhook scheduling, token rotation and release
+  sign-off, plus 70–80% usage triggers for spending after traffic and a human-only runbook.
+- Corrected stale gate claims from live evidence: `origin/main` (`ba659a9`) already carries the
+  `worker-liveness` job, and a fresh HEAD checkout runs 307 backend examples (full tree: 342).
+- Staged the two required spec files index-only (reversible); CI still needs a human commit.
+- Verdict unchanged: free-tier beta, public launch NO-GO; no credential, purchase, deploy,
+  commit, push or protected-path edit.
+
+### Production-readiness verification pass (2026-11-29) — verified locally
+
+- Eight parallel `.claude/` persona audits (backend security, frontend/browser, docs/evidence,
+  release gates, test integrity, dependencies/config, API contract, diff scope) re-read the
+  uncommitted working tree against source; every finding was re-checked before a fix was accepted.
+- Fixed an S2 regression: `Config.valid_ttl!` raised a bare `ArgumentError` (HTTP 500) for digit
+  strings with leading zeros; it now parses base 10, with a red→green spec (16/16). Removed two
+  top-level spec constants that collided across files.
+- Closed API-contract drift: every route that validates an opaque key now documents `422`, both
+  request-respond routes document `403`, alias schemas state that ceilings are byte-based, and the
+  SDK copy no longer overstates the CSRF exemption. Two new OpenAPI gates were seen red then green.
+- Component tests now allow jsdom start-up time (10 s) instead of timing out on the first mount;
+  the responder over-limit status is associated with its textarea and the token source file gained
+  the two type sizes the CSS already used.
+- Reconciled current-state evidence banners (342 backend / 41 Vitest) and corrected contradictory
+  K-46, staging-environment-protection, liveness, CLI-capability and competitor-drift claims.
+- Gates: **342 backend examples / 0 failures** (Docker, Redis DB 15), **41 Vitest / 0 failures**,
+  `vue-tsc --noEmit` and Vite build clean, brand sweep clean, preflight self-test **5/5** with
+  negative controls, parity 80.8/100. Public launch remains **NO-GO**: T-70, T-71, K-46, the
+  disclosed staging token and human sign-off are operator-owned.
+
+### Sixth security pass (2026-11-24) — verified locally
+
+- Five parallel domain audits (cryptography, authentication/authorization, API security, Redis/data
+  security, threat modelling) found **no new S1–S3 defect**; controls and copy-rule compliance were
+  re-verified against source. `SECURITY_AUDIT.md` §21 records the findings and remaining risks.
+- Closed six S4 issues with specs: a request-submission orphan TOCTOU (atomic `EXISTS` + `SET NX`),
+  webhook event loss on a missing signing secret (`KeyError` now re-queues), an unbounded backup
+  restore read (64 MiB guard before parse), missing `maxLength` bounds on body-alias key/passphrase
+  schemas, no HTTP proof of the 128-byte capability ceiling, and no log-hygiene negative control.
+- Corrected drift: B17 marked resolved in `FEATURE_MATRIX.md`, v2→v3 MAC wording in
+  `SECURITY_AUDIT.md`, and the reveal order in `docs/CRYPTO_SPEC.md` now includes the per-secret
+  passphrase budget.
+- Verification: **339 backend examples, 0 failures** (333/0 baseline, seed 32798); `git diff --check`
+  clean; brand sweep clean. No protected-path edit, no new dependency, no E2EE / zero-knowledge /
+  production-ready claim. Public launch remains **NO-GO** on operator gates.
+
+### Security review pass (2026-11-24) — verified locally
+
+- Browser journeys no longer print live secret/request links, keys or audited URLs to CI stdout; a
+  static guard fails if a capability is reintroduced into journey logging.
+- The OpenAPI contract now documents `422` on all six reveal operations that validate an opaque
+  key; customer roles are validated at the model boundary (defense-in-depth only — role remains
+  inert).
+- A webhook signing secret that cannot be decrypted after key rotation is re-queued with backoff
+  instead of permanently losing the event; logs carry the exception class only.
+- `SECURITY_AUDIT.md` §20 records the five parallel reviews, re-verified controls, four red→green
+  fixes, ranked remaining risks, and the E2EE / "production ready" non-claims.
+- Verification: **333 backend examples, 0 failures** (seed 47433) from a 328/0 baseline; no
+  protected path was edited; public launch remains **NO-GO** on operator gates.
+
+### Backend contract and hardening pass (2026-11-24) — verified locally
+
+- The served OpenAPI 3.1 document now describes all seven T-150 body-key aliases (including the
+  previously undocumented owner reveal) with `key`/`passphrase`/`secret` request bodies, and
+  `RevealResponse.metadata` now includes the `label` field the API actually returns. `API.md`
+  and `docs/SDK.md` were corrected: reveal POSTs and frozen v1 GET consume, not just one route.
+- The OpenAPI gate now checks `mounted ⇒ documented` as well as `documented ⇒ mounted`, with a
+  negative control that proves newly mounted undocumented routes fail CI. A new integration spec
+  exercises all seven aliases (preview without consuming, wrong passphrase preserving the record,
+  request respond/reveal, owner burn, limiter scopes, error-envelope parity).
+- Webhook emit failures now increment the existing best-effort failure counter under
+  `operation="webhook"` instead of vanishing into a log line. A late `Webhook.mark` uses Lua that
+  never resurrects a torn-down delivery and only adds a TTL when one is absent.
+- Audit recording now catches non-Redis failures too, so entry construction cannot break a
+  request; the unknown-event `ArgumentError` remains a caller bug. Passphrase-budget exhaustion is
+  recorded as an identifier-only audit event. `valid_ttl!` rejects floats and non-digit strings at
+  the boundary instead of silently truncating them. Backup validation is per-section, rejects a
+  sibling of the exact `webhook:queue` key, and no longer echoes capability keys in error text.
+  The operator CLI reveal uses the static-path body-key alias so a capability never enters a URL.
+- Documentation corrected: limiter window (60 s default, 900 s for `passphrase`) and the
+  `webhook:queue` backup-TTL claim (no key TTL by design; 7-day score pruning).
+- Verification: **328 backend examples, 0 failures** (full Docker/RSpec suite, Redis DB 15);
+  `git diff --check` clean; brand sweep clean. No new dependency, no protected-path edit, no
+  mock API or placeholder.
+
+### Frontend evolution pass (2026-11-24) — verified locally
+
+- One token source for focus rings, motion, radii and state tints; the static marketing site now
+  mirrors the same values with an explicit "deployed separately" note. Warm-paper/teal identity,
+  OS dark mode and system fonts are unchanged.
+- Create shows a real loading state instead of a "0 / 0 bytes" flash; reveal shows a quiet
+  skeleton while the non-consuming link preview resolves; not-found is a panel with a next step.
+- Dashboard receipts can be copied with announced feedback; burning uses an in-app two-step
+  confirmation instead of a browser dialog; a persistent status node announces when account
+  loading finishes; the change-password policy is one byte-based rule.
+- Incoming-request answers show a live byte counter with an over-limit state; auth and dashboard
+  inputs use the shared inset style; error alerts are associated with their fields; standalone
+  links have 44px hit areas.
+- Copy feedback is now visible as well as announced; oversized create input shows an explicit
+  over-limit status; hiding a revealed secret has its own honest state and title; unmount clears
+  unsubmitted drafts and passphrases.
+- Marketing copy corrected: 307 backend specs, and only full auth mode returns 501; the pricing
+  table's empty corner header now has a screen-reader label.
+- Standalone axe-core audit of the landing page and SPA create/not-found states: 0 violations.
+- Verification: 40 Vitest tests (new config/over-limit/copy-feedback/hide-state tests seen red first), `vue-tsc --noEmit` clean,
+  Vite build clean (CSS 24.19 kB / JS 255.62 kB), 12/12 AA contrast pairs, brand sweep clean.
+  No new dependency, no webfont, no UI kit, no copied competitor UI.
+
 ### CDN-log mitigation: hash links + body-key API (2026-11-22) — verified locally
 
 - Share links now use hash routes (`/#/secret/<key>`, `/#/request/<key>`); fragments are never

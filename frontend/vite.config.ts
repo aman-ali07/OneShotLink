@@ -47,5 +47,9 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     include: ["src/**/*.test.ts"],
+    // jsdom creation dominates this suite (70-80% of tracked time). A per-worker
+    // pool keeps file isolation while removing repeated environment start-up,
+    // so the default per-test timeout stays meaningful under load.
+    pool: "vmThreads",
   },
 });

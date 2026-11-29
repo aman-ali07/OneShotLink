@@ -38,8 +38,10 @@ RSpec.describe Onetime::CliApi do
 
     value = described_class.reveal(key: "key-123", passphrase: "correct-horse")
     expect(value).to eq("revealed-value")
-    expect(captured.fetch(0).path).to eq("/api/v3/guest/secret/key-123/reveal")
-    expect(JSON.parse(captured.fetch(0).body)).to eq("passphrase" => "correct-horse")
+    expect(captured.fetch(0).path).to eq("/api/v3/guest/secret/reveal")
+    expect(JSON.parse(captured.fetch(0).body)).to eq(
+      "key" => "key-123", "passphrase" => "correct-horse"
+    )
   end
 
   it "raises a typed error with the server message on a non-2xx response" do

@@ -73,7 +73,7 @@ try {
   const storage = await page.evaluate(() => JSON.stringify(localStorage));
   assert.equal(storage, "{}", "localStorage should stay empty");
   assert.deepEqual(errors, [], `browser errors: ${errors.join(" | ")}`);
-  console.log(JSON.stringify({ ok: true, endpoint: url, errors }, null, 2));
+  console.log(JSON.stringify({ ok: true, errors }, null, 2)); // stdout stays capability-free
 } finally {
   await browser.close();
 }

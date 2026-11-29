@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from "vue";
 import { useRoute } from "vue-router";
 import AppAlert from "@/components/AppAlert.vue";
 import AppButton from "@/components/AppButton.vue";
@@ -11,6 +11,9 @@ type Phase = "idle" | "passphrase" | "revealed" | "gone" | "invalid";
 
 const route = useRoute();
 const phase = ref<Phase>("idle");
+// Hiding a just-revealed secret is a different truth from finding a spent link.
+// Keep the same terminal section and selectors; only the copy and title differ.
+const hiddenByUser = ref(false);
 const loading = ref(false);
 const error = ref("");
 const passphrase = ref("");
@@ -21,6 +24,7 @@ const goneHeading = ref<HTMLHeadingElement | null>(null);
 const invalidHeading = ref<HTMLHeadingElement | null>(null);
 const preview = ref<SecretPreview | null>(null);
 const previewNote = ref("");
+const peeking = ref(true);
 let peekController: AbortController | undefined;
 
 // Plaintext lives only in component state. Drop it when the view is left, not
@@ -34,13 +38,23 @@ const key = () => String(route.params.key ?? "");
 
 function reset() {
   phase.value = "idle";
+  hiddenByUser.value = false;
   loading.value = false;
   error.value = "";
   passphrase.value = "";
   revealed.value = null;
   preview.value = null;
   previewNote.value = "";
+  peeking.value = true;
   peekController?.abort();
+}
+
+// Terminal phases need a title matching the state on screen, using the same
+// suffix as router.ts (WCAG 2.4.2). The heading keeps focus for AT.
+async function focusPhaseHeading(target: Ref<HTMLHeadingElement | null>, title: string) {
+  document.title = `${title} · OneShotLink`;
+  await nextTick();
+  target.value?.focus();
 }
 
 // GET is a metadata-only preview: it never decrypts or consumes the secret.
@@ -48,8 +62,10 @@ function reset() {
 // spending a reveal attempt on a link that is already gone.
 async function load() {
   peekController?.abort();
+  hiddenByUser.value = false;
   peekController = new AbortController();
   const controller = peekController;
+  peeking.value = true;
   try {
     const meta = await peekSecret(key(), controller.signal);
     if (controller.signal.aborted) return;
@@ -64,17 +80,17 @@ async function load() {
     if (cause instanceof ApiError && cause.code === "not_found") {
       phase.value = "gone";
       revealed.value = null;
-      await nextTick();
-      goneHeading.value?.focus();
+      await focusPhaseHeading(goneHeading, "Secret gone");
     } else if (cause instanceof ApiError && cause.status === 422) {
       phase.value = "invalid";
       revealed.value = null;
-      await nextTick();
-      invalidHeading.value?.focus();
+      await focusPhaseHeading(invalidHeading, "Invalid link");
     } else {
       // A preview failure is not fatal: the explicit reveal still works.
       previewNote.value = "Could not check this link's status. You can still try to reveal it.";
     }
+  } finally {
+    if (!controller.signal.aborted) peeking.value = false;
   }
 }
 
@@ -98,9 +114,9 @@ async function reveal() {
       phase.value === "passphrase" ? passphrase.value : undefined,
     );
     phase.value = "revealed";
+    hiddenByUser.value = false;
     passphrase.value = "";
-    await nextTick();
-    revealHeading.value?.focus();
+    await focusPhaseHeading(revealHeading, "Secret revealed");
   } catch (cause) {
     if (cause instanceof ApiError && cause.code === "passphrase_required") {
       phase.value = "passphrase";
@@ -117,15 +133,13 @@ async function reveal() {
     } else if (cause instanceof ApiError && cause.code === "not_found") {
       phase.value = "gone";
       revealed.value = null;
-      await nextTick();
-      goneHeading.value?.focus();
+      await focusPhaseHeading(goneHeading, "Secret gone");
     } else if (cause instanceof ApiError && cause.status === 422) {
       // A malformed key (too long/invalid) is distinct from a consumed or
       // expired one: tell the recipient the link itself is broken.
       phase.value = "invalid";
       revealed.value = null;
-      await nextTick();
-      invalidHeading.value?.focus();
+      await focusPhaseHeading(invalidHeading, "Invalid link");
     } else {
       error.value = errorMessage(cause);
     }
@@ -138,9 +152,9 @@ async function reveal() {
 // the plaintext from the screen without implying it can be shown again.
 async function hideSecret() {
   revealed.value = null;
+  hiddenByUser.value = true;
   phase.value = "gone";
-  await nextTick();
-  goneHeading.value?.focus();
+  await focusPhaseHeading(goneHeading, "Secret hidden");
 }
 
 const isFile = () => revealed.value?.metadata.kind === "file";
@@ -180,15 +194,13 @@ function downloadFile() {
         <p class="max-w-lg leading-relaxed text-muted">
           The address is malformed. Check that you copied the whole link and ask the sender for a new one.
         </p>
-        <RouterLink to="/" class="inline-block text-sm font-semibold text-accent hover:underline">
-          Ask the sender for a new link
-        </RouterLink>
+        <p class="text-sm font-medium text-text">Ask the sender for a new link.</p>
       </div>
     </section>
 
     <section v-else-if="phase === 'gone'" class="ots-panel overflow-hidden" aria-labelledby="gone-heading">
       <div class="border-b border-border px-6 py-4 sm:px-8">
-        <span class="ots-eyebrow">Terminal state</span>
+        <span class="ots-eyebrow">{{ hiddenByUser ? "Removed from screen" : "Terminal state" }}</span>
       </div>
       <div class="space-y-5 px-6 py-10 sm:px-8">
         <div class="flex h-11 w-11 items-center justify-center rounded-full bg-border text-muted" aria-hidden="true">
@@ -196,13 +208,16 @@ function downloadFile() {
             <path d="M6 6l12 12M18 6 6 18" />
           </svg>
         </div>
-        <h1 id="gone-heading" ref="goneHeading" tabindex="-1" class="ots-title-compact">This secret is gone</h1>
-        <p class="max-w-lg leading-relaxed text-muted">
+        <h1 id="gone-heading" ref="goneHeading" tabindex="-1" class="ots-title-compact">
+          {{ hiddenByUser ? "You hid the secret" : "This secret is gone" }}
+        </h1>
+        <p v-if="hiddenByUser" class="max-w-lg leading-relaxed text-muted">
+          You hid it after viewing it. The server had already deleted the secret, so it cannot be shown again.
+        </p>
+        <p v-else class="max-w-lg leading-relaxed text-muted">
           It was already opened, it expired, or it never existed. The server does not say which.
         </p>
-        <RouterLink to="/" class="inline-block text-sm font-semibold text-accent hover:underline">
-          Ask the sender for a new link
-        </RouterLink>
+        <p class="text-sm font-medium text-text">Ask the sender for a new link.</p>
       </div>
     </section>
 
@@ -254,13 +269,11 @@ function downloadFile() {
           </span>
         </AppAlert>
 
-        <RouterLink to="/" class="inline-block text-sm font-semibold text-accent hover:underline">
-          Share a secret of your own
-        </RouterLink>
+        <RouterLink to="/" class="ots-link">Share a secret of your own</RouterLink>
       </div>
     </section>
 
-    <section v-else class="ots-panel overflow-hidden" aria-labelledby="reveal-heading" :aria-busy="loading">
+    <section v-else class="ots-panel overflow-hidden" aria-labelledby="reveal-heading" :aria-busy="loading || peeking">
       <div class="flex items-center gap-3 border-b border-border px-6 py-4 sm:px-8">
         <span class="ots-eyebrow shrink-0 whitespace-nowrap">03 / Open</span>
         <span class="ots-rule flex-1" aria-hidden="true" />
@@ -275,7 +288,12 @@ function downloadFile() {
             <p class="text-muted">If this link is still valid, you can open it once. Opening it deletes it.</p>
           </div>
 
-          <AppAlert v-if="preview">
+          <div v-if="peeking" role="status" class="space-y-2 py-1">
+            <span class="sr-only">Checking this link. Nothing has been opened.</span>
+            <div class="ots-skeleton h-4 w-2/3" aria-hidden="true" />
+            <div class="ots-skeleton h-4 w-1/2" aria-hidden="true" />
+          </div>
+          <AppAlert v-else-if="preview">
             <span v-if="preview.metadata.filename">File: {{ preview.metadata.filename }} · </span>
             <span v-else-if="preview.metadata.kind === 'file'">File secret · </span>
             <span v-else>Text secret · </span>

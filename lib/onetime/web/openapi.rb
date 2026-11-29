@@ -126,6 +126,7 @@ module Onetime
               responses: {
                 "200" => json_ref("RequestPreview"),
                 "404" => json_ref("Error"),
+                "422" => json_ref("Error"),
                 "429" => rate_limited,
                 "503" => json_ref("Error")
               }
@@ -140,6 +141,7 @@ module Onetime
               responses: {
                 "201" => json_ref("RequestSubmitResponse"),
                 "404" => json_ref("Error"),
+                "403" => json_ref("Error"),
                 "409" => json_ref("Error"),
                 "413" => json_ref("Error"),
                 "422" => json_ref("Error"),
@@ -159,6 +161,57 @@ module Onetime
                 "200" => json_ref("RevealResponse"),
                 "401" => json_ref("Error"),
                 "404" => json_ref("Error"),
+                "422" => json_ref("Error"),
+                "429" => rate_limited,
+                "503" => json_ref("Error")
+              }
+            )
+          },
+          # Static-path body-key aliases: the opaque capability is carried in
+          # the JSON body so a CDN never logs it in a request path. Each mirrors
+          # the responses, rate limits and security of its path-based twin.
+          "/api/v3/requests/preview" => {
+            "post" => op(
+              "requests",
+              "Describe a request by body key without revealing any submitted secret (static-path alias of GET .../requests/{key})",
+              body: "KeyBody",
+              responses: {
+                "200" => json_ref("RequestPreview"),
+                "404" => json_ref("Error"),
+                "422" => json_ref("Error"),
+                "429" => rate_limited,
+                "503" => json_ref("Error")
+              }
+            )
+          },
+          "/api/v3/requests/respond" => {
+            "post" => op(
+              "requests",
+              "Submit the one answer to an incoming request by body key (static-path alias of POST .../requests/{key}/respond)",
+              body: "KeySecretBody",
+              responses: {
+                "201" => json_ref("RequestSubmitResponse"),
+                "404" => json_ref("Error"),
+                "403" => json_ref("Error"),
+                "409" => json_ref("Error"),
+                "413" => json_ref("Error"),
+                "422" => json_ref("Error"),
+                "429" => rate_limited,
+                "503" => json_ref("Error")
+              }
+            )
+          },
+          "/api/v3/requests/reveal" => {
+            "post" => op(
+              "requests",
+              "Reveal the submitted secret once by body key (static-path alias of POST .../requests/{key}/reveal)",
+              body: "KeyBody",
+              security: [{ cookie: [] }],
+              responses: {
+                "200" => json_ref("RevealResponse"),
+                "401" => json_ref("Error"),
+                "404" => json_ref("Error"),
+                "422" => json_ref("Error"),
                 "429" => rate_limited,
                 "503" => json_ref("Error")
               }
@@ -243,6 +296,7 @@ module Onetime
               responses: {
                 "200" => json_ref("PeekResponse"),
                 "404" => json_ref("Error"),
+                "422" => json_ref("Error"),
                 "429" => rate_limited,
 
                 "503" => json_ref("Error")
@@ -252,15 +306,45 @@ module Onetime
           "/api/v3/guest/secret/{key}/reveal" => {
             "post" => op(
               "guest",
-              "Reveal a secret exactly once (the only route that consumes it)",
+              "Reveal a secret exactly once (consumes it — as do the owner reveal alias and the frozen v1 GET)",
               params: [key_param],
               body: "RevealRequest",
               responses: {
                 "200" => json_ref("RevealResponse"),
                 "401" => json_ref("Error"),
                 "404" => json_ref("Error"),
+                "422" => json_ref("Error"),
                 "429" => rate_limited,
 
+                "503" => json_ref("Error")
+              }
+            )
+          },
+          "/api/v3/guest/secret/preview" => {
+            "post" => op(
+              "guest",
+              "Describe a secret by body key without consuming it (static-path alias of GET .../secret/{key})",
+              body: "KeyBody",
+              responses: {
+                "200" => json_ref("PeekResponse"),
+                "404" => json_ref("Error"),
+                "422" => json_ref("Error"),
+                "429" => rate_limited,
+                "503" => json_ref("Error")
+              }
+            )
+          },
+          "/api/v3/guest/secret/reveal" => {
+            "post" => op(
+              "guest",
+              "Reveal a secret exactly once by body key (static-path alias of POST .../secret/{key}/reveal)",
+              body: "KeyPassphraseBody",
+              responses: {
+                "200" => json_ref("RevealResponse"),
+                "401" => json_ref("Error"),
+                "404" => json_ref("Error"),
+                "422" => json_ref("Error"),
+                "429" => rate_limited,
                 "503" => json_ref("Error")
               }
             )
@@ -292,6 +376,7 @@ module Onetime
                 "200" => json_ref("PeekResponse"),
                 "401" => json_ref("Error"),
                 "404" => json_ref("Error"),
+                "422" => json_ref("Error"),
                 "429" => rate_limited,
                 "503" => json_ref("Error")
               }
@@ -306,6 +391,7 @@ module Onetime
                 "401" => json_ref("Error"),
                 "403" => json_ref("Error"),
                 "404" => json_ref("Error"),
+                "422" => json_ref("Error"),
                 "429" => rate_limited,
                 "503" => json_ref("Error")
               }
@@ -322,6 +408,40 @@ module Onetime
                 "200" => json_ref("RevealResponse"),
                 "401" => json_ref("Error"),
                 "404" => json_ref("Error"),
+                "422" => json_ref("Error"),
+                "429" => rate_limited,
+                "503" => json_ref("Error")
+              }
+            )
+          },
+          "/api/v3/secret/reveal" => {
+            "post" => op(
+              "owner",
+              "Reveal a secret exactly once as the signed-in owner by body key (static-path alias of POST .../secret/{key}/reveal)",
+              body: "KeyPassphraseBody",
+              security: [{ cookie: [] }],
+              responses: {
+                "200" => json_ref("RevealResponse"),
+                "401" => json_ref("Error"),
+                "404" => json_ref("Error"),
+                "422" => json_ref("Error"),
+                "429" => rate_limited,
+                "503" => json_ref("Error")
+              }
+            )
+          },
+          "/api/v3/secret/burn" => {
+            "post" => op(
+              "owner",
+              "Burn an unrevealed secret by body key without returning it (static-path alias of DELETE .../secret/{key})",
+              body: "KeyBody",
+              security: [{ cookie: [] }],
+              responses: {
+                "200" => json_ref("BurnResponse"),
+                "401" => json_ref("Error"),
+                "403" => json_ref("Error"),
+                "404" => json_ref("Error"),
+                "422" => json_ref("Error"),
                 "429" => rate_limited,
                 "503" => json_ref("Error")
               }
@@ -441,6 +561,7 @@ module Onetime
                 "200" => json_ref("LegacyRevealResponse"),
                 "401" => json_ref("LegacyError"),
                 "404" => json_ref("LegacyError"),
+                "422" => json_ref("LegacyError"),
                 "429" => rate_limited(version: "v1"),
                 "503" => json_ref("LegacyError")
               }
@@ -453,6 +574,7 @@ module Onetime
                 "200" => json_ref("LegacyRevealResponse"),
                 "401" => json_ref("LegacyError"),
                 "404" => json_ref("LegacyError"),
+                "422" => json_ref("LegacyError"),
                 "429" => rate_limited(version: "v1"),
                 "503" => json_ref("LegacyError")
               }
@@ -758,7 +880,50 @@ module Onetime
             },
             "RevealRequest" => {
               "type" => "object",
-              "properties" => { "passphrase" => { "type" => "string" } }
+              "properties" => {
+                "passphrase" => { "type" => "string", "maxLength" => 256 }
+              }
+            },
+            # Request bodies for the static-path aliases: the capability key
+            # moves from the path into the JSON body. Kept separate from the
+            # path-based schemas so the frozen v3 path contracts do not change.
+            # maxLength mirrors the source ceilings (Ids::MAX_KEY_BYTES and
+            # ConcealSecret::MAX_PASSPHRASE_BYTES) so docs cannot drift from the
+            # limits the routes actually enforce.
+            "KeyBody" => {
+              "type" => "object",
+              "required" => %w[key],
+              "properties" => {
+                "key" => {
+                  "type" => "string", "minLength" => 1, "maxLength" => 128,
+                  "description" => "At most 128 bytes (Ids::MAX_KEY_BYTES); maxLength counts characters, the server enforces bytes."
+                }
+              }
+            },
+            "KeyPassphraseBody" => {
+              "type" => "object",
+              "required" => %w[key],
+              "properties" => {
+                "key" => {
+                  "type" => "string", "minLength" => 1, "maxLength" => 128,
+                  "description" => "At most 128 bytes (Ids::MAX_KEY_BYTES); maxLength counts characters, the server enforces bytes."
+                },
+                "passphrase" => {
+                  "type" => "string", "maxLength" => 256,
+                  "description" => "At most 256 bytes; maxLength counts characters, the server enforces bytes."
+                }
+              }
+            },
+            "KeySecretBody" => {
+              "type" => "object",
+              "required" => %w[key secret],
+              "properties" => {
+                "key" => {
+                  "type" => "string", "minLength" => 1, "maxLength" => 128,
+                  "description" => "At most 128 bytes (Ids::MAX_KEY_BYTES); maxLength counts characters, the server enforces bytes."
+                },
+                "secret" => { "type" => "string", "minLength" => 1 }
+              }
             },
             "ConcealResponse" => {
               "type" => "object",
@@ -791,6 +956,7 @@ module Onetime
                   "properties" => {
                     "kind" => { "type" => "string" },
                     "filename" => { "type" => %w[string null] },
+                    "label" => { "type" => "string" },
                     "created_at" => { "type" => "integer" },
                     "ttl" => { "type" => "integer" }
                   }

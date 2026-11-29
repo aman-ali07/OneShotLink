@@ -76,7 +76,13 @@ module Onetime
         raw = JSON.generate(Crypto.encrypt(@secret))
         ttl = remaining == -1 ? record["ttl"].to_i : remaining
         written = Models::SecretRequest.submit(@key, raw, ttl: ttl)
-        raise Conflict, "This request has already been answered." unless written
+        unless written
+          # The atomic guard refused the write. A retired object means the link
+          # was consumed while we were encrypting; a live one means only that
+          # the submission slot was already taken.
+          raise NotFound unless Store.redis.exists?(Models::SecretRequest.object_key(@key))
+          raise Conflict, "This request has already been answered."
+        end
 
         Webhook.emit("request.responded", owner_id: record["owner_id"],
                      data: { request_key: @key, label: record["label"].to_s })

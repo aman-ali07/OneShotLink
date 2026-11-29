@@ -188,3 +188,87 @@ contrast.py light + dark             → 12 pairs, 0 failing AA (both)
 Screenshots: `docs/responsive-{320,768,1280}.png`, `docs/responsive-dark-1280.png`,
 `docs/frontend-design{,-gate,-compact-gate}.png`. Static marketing remains light-only; dark mode
 ships in the SPA, and no manual toggle, webfont, animation library or UI kit was added.
+
+## 14. Fourth frontend evolution pass — 2026-11-24
+
+Four parallel `.claude/`-persona reviewers (UX, visual design, accessibility, frontend
+architecture) audited the SPA and static site against the premium/trustworthy brief. Fixes
+implemented in this pass, all inside the existing warm-paper/teal identity, with **no new
+dependency, no new webfont, no UI kit, and no change to contract-sensitive flow selectors**:
+
+- **Tokens as one source of motion/focus.** Added `--ots-focus-color/-width/-offset`,
+  `--ots-radius-pill`, `--ots-accent-tint`, `--ots-surface-hover` (derived, so it adapts to dark),
+  `--ots-text-hero`, `--ots-text-section`, and Tailwind `@theme` aliases (`tokens.css`). The SPA
+  focus ring, `AppButton`, `AppHeader` active tab and `AppAlert` tones now consume tokens; the
+  static site mirrors the same subset with a comment explaining why it is deployed separately.
+- **Loading and terminal states.** Create no longer flashes "0 / 0 bytes" before config arrives
+  (button reads "Loading settings…", meter is hidden, byte counter is guarded);
+  `ConcealView.test.ts` asserts that state. Reveal shows a quiet skeleton and a single
+  `role=status` while the non-consuming peek resolves instead of overlapping trust notes.
+  `NotFoundView` is now a panel with an eyebrow and a next step.
+- **Dashboard trust and a11y.** Receipts gained `CopyButton` (hash-fragment link, announced);
+  burn uses an in-app two-step confirm rather than `window.confirm` (`e2e/states.mjs` updated);
+  a persistent `sr-only role=status` announces when account loading finishes; password policy is
+  one byte-based rule (`minlength` removed, message corrected).
+- **Responder and forms.** Incoming-request answers show a live byte counter with an over-limit
+  state and a disabled submit; auth/dashboard inputs use `.ots-inset`; email/error alerts are
+  associated with `aria-describedby` on sign-in, sign-up, create and change-password fields;
+  standalone links have 44px hit areas via `.ots-link`.
+- **Feedback clarity.** `CopyButton` pairs its announced copied/failed message with a tinted
+  state; the create byte meter says "Over the limit — shorten this secret" through a status
+  region; hiding a revealed secret produces "You hid the secret" with its own document title
+  instead of the uniform gone copy; unmount clears unsubmitted drafts and passphrases.
+- **Honest marketing copy.** The beta banner says 342 specs; the pricing table no longer claims
+  branding/domains/SSO return 501 — only `AUTH_MODE=full` does.
+
+Verification this pass:
+```
+npm --prefix frontend run test       → 8 files, 40 tests passed (new config/over-limit/copy-feedback/hide-state tests, red→green)
+npm --prefix frontend run typecheck  → vue-tsc --noEmit clean
+npm --prefix frontend run build      → built; CSS 24.19 kB, JS 255.62 kB (hashes changed)
+python3 …/replica-design/contrast.py → 12 pairs, 0 failing AA
+script/brand-sweep.sh                → Clean
+git diff --check                     → clean
+standalone axe-core (WCAG 2.0/2.1/2.2 AA + best-practice):
+  landing / SPA create / not-found  → 0 violations on each
+```
+Product-design and implementation-planning stills: `docs/frontend-design-v2.*` and
+`docs/frontend-evolution-plan.*` (`@stageshow`, 1030×560, zero page errors). No competitor UI,
+copy, logo or font was used as evidence or imported.
+
+## 15. Fourth pass — remaining findings — 2026-11-24
+
+Closed the findings left over from §14. No dependency, version bump, webfont, UI kit, E2E
+selector or button-label change; the warm-paper/teal identity and the two-half chain are intact.
+
+- **Secrecy (HIGH).** `ConcealView` now clears `secret`, `textDraft` and `passphrase` in
+  `onBeforeUnmount`, matching `RevealView`. A new test reads the component state after unmount
+  (the DOM is detached, so a DOM assertion would prove nothing).
+- **Honest terminal copy.** Hiding a revealed secret sets `hiddenByUser`, keeping the same
+  `#gone-heading` and focus target but reading "You hid the secret" / "You hid it after viewing
+  it…" instead of the spent-link explanation.
+- **Titles on terminal phases.** Focus helpers in `RevealView` and `RequestView` set
+  `document.title = \`${title} · OneShotLink\`` for revealed/hidden/gone/invalid and
+  sent/taken/closed/failed phases.
+- **Byte feedback.** The over-limit warning is now text inside `#secret-help` (the meter is
+  `aria-hidden`). The true `payloadBytes > limitBytes` comparison drives both warning and red
+  meter: rounding 2049/2048 to 100% had hidden a one-byte overshoot.
+- **Identity and motion.** The static header inlines the same two-half chain paths as
+  `favicon.svg` (28px, `currentColor`, `aria-hidden`) and `site/styles.css` gained the same
+  two-line `prefers-reduced-motion` kill-switch as `tokens.css`.
+- **Feedback and layout.** `CopyButton` flashes `bg-success-tint`/`text-success` or
+  `bg-danger-tint`/`text-danger` while keeping its text and `role=status`; dashboard receipt
+  identifiers gained `break-all min-w-0`; the permanent 501 "Accounts unavailable" panel uses
+  info tone instead of danger. Terminal links already used `.ots-link` and sign-in email already
+  had `aria-describedby` — verified present, left unchanged.
+
+Executed evidence (new tests were seen failing before the source fixes, then passing):
+```
+npm --prefix frontend run test       → Test Files 8 passed (8); Tests 40 passed (40)
+npm --prefix frontend run typecheck  → vue-tsc --noEmit (exit 0)
+npm --prefix frontend run build      → ✓ 151 modules transformed; ✓ built in 6.52s
+                                       CSS 24.19 kB, JS 256.55 kB
+contrast.py replica/design/tokens.json → 12 pairs, 0 failing AA
+git diff --check                     → exit 0 (clean)
+grep -rn 'localStorage\|sessionStorage' frontend/src → exit 1 (no matches)
+```

@@ -155,7 +155,9 @@ Payloads never contain secret material; this is not end-to-end encrypted deliver
 Phase 0 decisions, the staging-isolation waiver awaiting operator acceptance, and the outstanding
 human gates are recorded in [`STAGING_PHASE0.md`](STAGING_PHASE0.md). The staging resource now
 exists; real target-host evidence is recorded in [`STAGING_TEST_REPORT.md`](../STAGING_TEST_REPORT.md).
-K-46 is closed for staging only; T-70/T-71 remain operator-owned.
+K-46 is **NOT closed**, even for staging: signed delivery, HMAC and replay were proven manually,
+but there have been 0 scheduled runs, the worker-liveness monitor is on `main` (`ba659a9`) but has never fired and its check can be masked by manual dispatch, and no worker egress restriction exists. T-70/T-71 remain operator-owned.
+Public launch stays **NO-GO**.
 
 ### Free-tier (₹0) alternative sequence
 

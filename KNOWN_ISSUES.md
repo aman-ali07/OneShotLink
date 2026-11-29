@@ -5,7 +5,7 @@ feature, **S3** quality/operability, **S4** documentation/process.
 
 > The 2026-11-21 security hardening pass and its remaining risks are recorded in
 > [SECURITY_AUDIT.md](SECURITY_AUDIT.md); it supersedes the older status notes in this file
-> where they disagree. The core has been executed: 307 backend specs pass in Docker against
+> where they disagree. The core has been executed: 342 backend specs pass in Docker against
 > Redis DB 15, a live
 > Puma run completed create → reveal → gone (including a four-way reveal race), a
 > headless Chrome journey covered the built UI (including the passphrase path), and the

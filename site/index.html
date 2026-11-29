@@ -38,7 +38,27 @@
     <a class="skip-link" href="#main">Skip to content</a>
     <header class="site">
       <div class="wrap">
-        <a class="brand" href="/">OneShotLink</a>
+        <a class="brand" href="/">
+          <!-- The same two-half chain as favicon.svg and the SPA header: whole
+               until read, then broken at the seam. Hidden from AT; the wordmark
+               already names the link. -->
+          <svg
+            class="brand-mark"
+            viewBox="0 0 32 32"
+            width="28"
+            height="28"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="3.4"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M14 9h-1a7 7 0 0 0-7 7 7 7 0 0 0 7 7h1" />
+            <path d="M18 9h1a7 7 0 0 1 7 7 7 7 0 0 1-7 7h-1" />
+          </svg>
+          OneShotLink
+        </a>
         <nav class="site" aria-label="Primary">
           <a href="#how">How it works</a>
           <a class="optional" href="#pricing">Pricing</a>
@@ -50,7 +70,7 @@
 
     <main id="main" tabindex="-1" class="wrap">
       <p class="prealpha">
-        <strong>Free-tier beta — go-live pending.</strong> The app is packaged and tested (300+ backend specs, CI on
+        <strong>Free-tier beta — go-live pending.</strong> The app is packaged and tested (342 backend specs, CI on
         every push) and runs in a hardened container. TLS on your real hostname, backups and
         the host firewall are operator actions; the preflight gate must pass on your host
         before you trust it with anything real. No third-party security audit yet.
@@ -222,7 +242,7 @@ curl -fsS http://localhost:3000/health</code></pre>
           <table>
             <thead>
               <tr>
-                <th scope="col">&nbsp;</th>
+                <th scope="col"><span class="sr-only">Plan features</span></th>
                 <th scope="col">Community</th>
                 <th scope="col">Managed <span class="planned">Planned</span></th>
                 <th scope="col">Deployment review <span class="planned">Planned</span></th>
@@ -255,8 +275,8 @@ curl -fsS http://localhost:3000/health</code></pre>
               </tr>
               <tr>
                 <th scope="row">Branding, custom domains, SSO</th>
-                <td colspan="3">Not implemented. We are not selling them, and the app returns
-                  501 rather than pretending.</td>
+                <td colspan="3">Not implemented and not on sale. Account sign-in stays optional;
+                  only full auth mode answers 501 rather than pretending.</td>
               </tr>
             </tbody>
           </table>

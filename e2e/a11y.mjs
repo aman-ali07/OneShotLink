@@ -60,7 +60,7 @@ async function audit(name, url, prepare, viewport = VIEWPORTS[2], dark = false) 
     }));
     const overflow = layout.scrollWidth > layout.clientWidth + 1;
     const stateName = dark ? `${name}-dark` : name;
-    console.log(JSON.stringify({ name: stateName, viewport: viewport.name, url, violations, pageErrors, overflow }));
+    console.log(JSON.stringify({ name: stateName, viewport: viewport.name, violations, pageErrors, overflow })); // stdout stays capability-free
     if (violations.length) failures.push({ name: `${stateName}@${viewport.name}`, violations });
     // A runtime exception during a state change is a failure even when axe
     // sees no static violation: the state may have silently failed to render.

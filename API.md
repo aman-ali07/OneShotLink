@@ -49,7 +49,9 @@ carries `Retry-After` but is not a rate limit and must not be counted as one.
 | `meta` | unauthenticated `/health`, `/api/v3/config`, OpenAPI probes | 300 | 60 s |
 
 `AUTH_MODE=full` returns `501 not_configured` for **every** `/api` path, including v1; it never
-falls back to anonymous behaviour.
+falls back to anonymous behaviour. One deliberate exception: `HEAD /api/v1/secret/:key` is refused
+earlier by the HEAD guard with `405 Allow: GET, POST` (K-39), so an unfurl cannot consume a secret;
+`GET` on the same route still returns `501`.
 
 ### Versioning and compatibility
 
@@ -163,9 +165,10 @@ No passphrase parameter in v1 (legacy behaviour). A passphrase-protected secret
 returns `401` with the legacy `{"message":"..."}` shape and is **not** consumed; reveal
 it through v3 or the UI.
 
-`HEAD /api/v1/secret/:key` answers `405` with `Allow: GET, POST`. HEAD is rewritten to GET
-internally, and because the v1 GET consumes, a HEAD would otherwise destroy the secret
-while its body is discarded — link unfurlers and probes must not be able to do that.
+`HEAD /api/v1/secret/:key` answers `405` with `Allow: GET, POST` even when `AUTH_MODE=full`
+(the HEAD guard runs before the full-mode guard). HEAD is rewritten to GET internally, and because
+the v1 GET consumes, a HEAD would otherwise destroy the secret while its body is discarded —
+link unfurlers and probes must not be able to do that.
 
 Both form-encoded and JSON bodies are accepted; JSON must send
 `Content-Type: application/json`.
@@ -269,9 +272,10 @@ support and keeps its frozen shape.
 
 ### 5.2 Reveal
 
-`POST /api/v3/guest/secret/:key/reveal` is the **only** route that spends a secret. JSON
-body `{"passphrase": "..."}` (`{}` is valid for unprotected secrets). Authenticated
-equivalent: `POST /api/v3/secret/:key/reveal`.
+`POST /api/v3/guest/secret/:key/reveal` spends a secret, but it is **not** the only route
+that does: the owner equivalent `POST /api/v3/secret/:key/reveal` (and its body-key alias)
+and the frozen `GET /api/v1/secret/:key` also consume. JSON body `{"passphrase": "..."}`
+(`{}` is valid for unprotected secrets).
 
 `GET /api/v3/guest/secret/:key` **describes** the secret and never touches it, so a chat
 client's link preview cannot burn it:
@@ -320,6 +324,7 @@ opaque capability never appears in a URL path that a CDN logs:
 |---|---|---|
 | `POST /api/v3/guest/secret/preview` | `{"key":"..."}` | `GET /api/v3/guest/secret/:key` |
 | `POST /api/v3/guest/secret/reveal` | `{"key":"...","passphrase":"..."}` | `POST /api/v3/guest/secret/:key/reveal` |
+| `POST /api/v3/secret/reveal` | `{"key":"...","passphrase":"..."}` | `POST /api/v3/secret/:key/reveal` |
 | `POST /api/v3/secret/burn` | `{"key":"..."}` | `DELETE /api/v3/secret/:key` |
 | `POST /api/v3/requests/preview` | `{"key":"..."}` | `GET /api/v3/requests/:key` |
 | `POST /api/v3/requests/respond` | `{"key":"...","secret":"..."}` | `POST /api/v3/requests/:key/respond` |
@@ -456,7 +461,7 @@ curl -sX POST http://localhost:3000/api/v3/guest/conceal \
 # preview only — GET never consumes and never returns the value
 curl -si http://localhost:3000/api/v3/guest/secret/<key>
 
-# reveal once: POST is the only consuming route
+# reveal once: v3 reveal POSTs (path + alias) and frozen v1 GET are consuming routes
 curl -si -X POST http://localhost:3000/api/v3/guest/secret/<key>/reveal \
   -H 'content-type: application/json' -d '{}'
 

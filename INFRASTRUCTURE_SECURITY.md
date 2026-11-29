@@ -41,13 +41,13 @@ data only). Datastore: Upstash Redis Free `oneshotlink_redis_DB` (ap-south-1). R
 | 8 | Metrics hidden | `curl -sS -o /dev/null -w 'code=%{http_code}\n' https://oneshotlink.onrender.com/metrics` | `code=404`, uniform JSON `not_found` with `cache-control: no-store`, no `WWW-Authenticate`, no token/secret in headers or body | **VERIFIED on staging** (behavioural; config not attested) |
 | 9 | Backup/restore tooling | `bash script/restore-drill.sh` (fresh run, throwaway Redis on `127.0.0.1:6413`, DB 15) | `Wrote 1 secret record(s) and 1 customer(s)`; `Restored …`; `live=drill-live-payload`, `spent=GONE`, `schema=1`, `migration_pending=no`; `RESTORE DRILL PASSED` | **VERIFIED locally** — tooling only, not a staging/production restore |
 | 10 | Worker execution | `gh run view 44945858274 --log`; `gh run view 44945958171 --log` | `claimed=3 delivered=1 retrying=0 failed=2 skipped=0`; replay `claimed=0 delivered=0 …` | **VERIFIED manually invoked** — secrets GitHub-masked (`***`); no secret values in logs |
-| 11 | Worker schedule/liveness | `gh api '…/actions/runs?event=schedule&per_page=10' --jq .total_count`; env query | `0` scheduled runs in the entire repo; 5 ops runs all `workflow_dispatch`; `staging` environment `protection_rules: 0`, `reviewers: []`; no `webhook-liveness` issue ever opened | **FAILED / OPEN** — see §4 |
+| 11 | Worker schedule/liveness | `gh api '…/actions/runs?event=schedule&per_page=10' --jq .total_count`; env query | `0` scheduled runs in the entire repo; 5 ops runs all `workflow_dispatch`; `staging` environment `protection_rules: 0`, `reviewers: []` at the original 2026-11-22 observation (pre-fix — §1b:68 records `protection_rules: 1`); no `webhook-liveness` issue ever opened | **FAILED / OPEN at first observation** — see §1b for current state and §4 |
 | 12 | CDN in path (finding) | `dig +short oneshotlink.onrender.com` + response headers | CNAME `…cdn.cloudflare.net`; `server: cloudflare`, `cf-ray`, `cf-cache-status: DYNAMIC` | **FINDING** — contradicts the §8 "no CDN in first beta" posture |
 
 **Independent re-run of the highest-consequence findings** (main agent, after the specialist
 reports): `gh repo view --json nameWithOwner -q .nameWithOwner` → `aman-ali07/OneShotLink`;
 `gh api …/actions/runs?event=schedule&per_page=10 | jq .total_count` → `0`; the five ops runs are
-all `workflow_dispatch`; `gh api …/environments | jq …` → `github-pages 1` / `staging 0`;
+all `workflow_dispatch`; `gh api …/environments | jq …` → `github-pages 1` / `staging 0` (pre-fix values; §1b:68 records `staging 1`);
 `curl -sS -o /dev/null -w 'metrics_code=%{http_code}\n' …/metrics` → `metrics_code=404`.
 
 **What remains unverifiable from this environment** (recorded, not claimed away): provider console
@@ -161,16 +161,17 @@ from outside, and `HOST`/`TRUSTED_PROXIES` values cannot be read remotely.
 | Dimension | Result |
 |---|---|
 | Scheduled (cron) runs | **0 total** in the repo (`total_count: 0`); all 5 ops runs were `workflow_dispatch`. The `17,47 * * * *` + `23 3 * * *` crons have never fired on staging. |
-| `staging` environment protection | `protection_rules: 0`, `reviewers: []` — the documented "required reviewers are the authentication boundary" is **unfulfilled**. All four secret *names* exist (`SECRET`, `REDIS_URL`, `REDIS_PASSWORD`, `BACKUP_PASSPHRASE`); no values were printed. |
-| Missing-run detection | **Not implemented** — only a comment in the workflow and prose in `deploy/free-tier/README.md §5`. No job/script checks the last-successful-run timestamp. A silently stopped worker is undetected. |
+| `staging` environment protection | Original 2026-11-22 observation: `protection_rules: 0`, `reviewers: []` — the documented "required reviewers are the authentication boundary" was **unfulfilled then**. Current state (2026-11-22, after the fix — §1b:68): `protection_rules: 1`, required reviewer `aman-ali07`. All four secret *names* exist (`SECRET`, `REDIS_URL`, `REDIS_PASSWORD`, `BACKUP_PASSPHRASE`); no values were printed. |
+| Missing-run detection | A `worker-liveness` job is present on `main` (`ba659a9`, verified 2026-11-29) at `ci.yml:181` and was manually exercised (run `44948498621`, §1b:69), but no scheduled missing-run alert has fired; its check reads the newest success of any event, so a manual dispatch can mask a dead cron. Before that fix there was only a comment in the workflow and prose in `deploy/free-tier/README.md §5`. |
 | Queue-depth alert | Present but `if: failure()` only, `>200` threshold, dedup by `gh issue`. No delivery-age check; when Redis is unreachable it logs `webhook queue depth: unknown` and opens nothing. No `webhook-liveness` issue has ever existed. |
 | Worker egress | `WEBHOOK_ALLOW_PRIVATE` is empty (app SSRF guard on), but **no egress restriction to TCP 443 and no `169.254.0.0/16` block** exists in the workflow — the §4 operator control is unimplemented on GitHub-hosted runners. |
 
-**Consequence:** `STAGING_TEST_REPORT.md §4`'s "CLOSED for staging" is correct only for the
-*manual signed-delivery* dimension. On "scheduled + monitored" K-46 is **NOT closed for staging
-either**. Operator actions: make a real scheduled run fire, add required reviewers to the
-`staging` environment, implement missing-run detection, widen the queue alert to lag/success
-cases and `unknown`, and restrict worker egress.
+**Consequence:** `STAGING_TEST_REPORT.md §4` now reads **NOT CLOSED**; its signed delivery/HMAC/
+replay evidence covers only the *manual signed-delivery* dimension. On "scheduled + monitored" K-46
+is **NOT closed for staging either**. Operator actions: make a real scheduled run fire, merge the
+implemented `worker-liveness` job to `main` and verify a scheduled run, widen the queue alert to
+lag/success cases and `unknown`, and restrict worker egress. The `staging` reviewer fix is recorded
+in §1b:68.
 
 - **Idempotency and retries:** the app claims deliveries with a Lua ZSET + `SET NX`, dedups by
   delivery id, and retries each failed delivery up to three times with backoff
@@ -178,9 +179,9 @@ cases and `unknown`, and restrict worker egress.
   `timeout-minutes`. **Idempotency comes from the app's stable delivery id + `SET NX`, not from
   the workflow**: a dropped run causes a delay, never a duplicate POST. `concurrency.queue: max`
   prevents a worker run from cancelling a pending backup.
-- **Proof still required before K-46 is resolved:** a scheduled run firing on cadence, an
-  automated missing-run alert, environment reviewers, queue-lag alerting, restricted egress,
-  plus the recorded signed delivery/HMAC/replay (already on file for staging).
+- **Proof still required before K-46 is resolved:** a scheduled run firing on cadence, a merged
+  and observed missing-run alert, queue-lag alerting, restricted egress, plus the recorded signed
+  delivery/HMAC/replay (already on file for staging). Environment reviewers are in place (§1b:68).
 
 ## 5. Protecting the sensitive HTTP surfaces
 
@@ -199,7 +200,7 @@ The staging config values themselves are not externally attested.
 | `/metrics` | Uniform 404 unless `METRICS_ENABLED=true` **and** a bearer token passes constant-time compare; token never logged | Keep `METRICS_ENABLED=false`. If enabled: high-entropy `METRICS_TOKEN`, edge IP restriction, wrong-token attempts throttled by the separate `RATE_LIMIT_METRICS_AUTH` scope (default 5) before the 404 is returned |
 | Webhook create/list/delete/deliveries | Session + origin/CSRF proof, owner scoping, uniform 404 for foreign ids, `RATE_LIMIT_WEBHOOK` on mutations, private-URL refusal, IP pinning, HMAC signing | Use `AUTH_MODE=simple`; never set `WEBHOOK_ALLOW_PRIVATE`; disable CDN response-body logging (CDN is present on staging — see §3); keep signing secret out of issues/logs |
 | Account/receipt/burn/delete | Session + CSRF, per-scope rate limits, password re-prompt for account deletion, uniform 404 for foreign secrets | Same TLS/origin rules; shorten `SESSION_TTL` if the beta does not need 14-day sessions |
-| Admin (`bin/ots`: customers, roles, audit, backup, rotate, migrate) | CLI-only — **no HTTP admin/audit/role routes exist** | Restrict Render dashboard membership and GitHub environment reviewers (currently 0 — see §4); shell/`docker exec` access equals full admin. Do not expose any future admin HTTP route publicly |
+| Admin (`bin/ots`: customers, roles, audit, backup, rotate, migrate) | CLI-only — **no HTTP admin/audit/role routes exist** | Restrict Render dashboard membership and GitHub environment reviewers (1 required reviewer as of 2026-11-22 — §1b:68; originally 0 — §4); shell/`docker exec` access equals full admin. Do not expose any future admin HTTP route publicly |
 | Access logs | Method, redacted path, status, duration, request id; no body/query/cookies/IP (`request_logger.rb:23-54`) | Set `LOG_LEVEL=info`; keep short provider log retention; never log `bin/ots conceal/reveal` stdout |
 
 ## 6. Backup security and restore safety
@@ -248,12 +249,12 @@ console settings were not inspectable in this stage.
 |---|---|---|
 | Sleeping web service | ~1 min cold start after 15 min idle; link recipients may see 503 | Honest beta copy; no always-on claims; worker runs externally. **Probed** after 16 min idle: first `/health` 200 in 0.635s, all 20 probes 200, no 503; documented spin-down not observed — treat as an open caveat, not a measured failure |
 | No Redis IP allowlist/ACL | Leaked token = full datastore access; staging token already disclosed in chat | **Rotate now**, update Render + GitHub secrets, redeploy, re-verify health; token in provider secret store only; no token in logs/issues |
-| Worker holds `SECRET` | Can decrypt every unexpired secret | Environment protection (**currently 0 rules** on `staging`), egress restriction (**not implemented**), short-lived credentials where possible |
+| Worker holds `SECRET` | Can decrypt every unexpired secret | Environment protection (**1 required reviewer as of 2026-11-22 — §1b:68; originally 0 — §4**), egress restriction (**not implemented**), short-lived credentials where possible |
 | Upstash no HA/SLA/replicas | Provider incident can lose live secrets | Encrypted off-platform backup more often than shortest TTL; document RPO/RTO |
 | Quota exhaustion | 250 MB → writes rejected (verified locally); 500k commands/month included, **Free over-limit behaviour UNVERIFIED**; bandwidth overage → Render/Upstash throttling | eviction off (fail closed with 503), alerts at 70–80%, low rate limits, no card, record first-deploy over-limit observation |
 | Proxy/CIDR drift | Rate-limit buckets collapse or spoofing widens | Prefer `TRUST_PROXY=false` unless CIDRs verified; re-run preflight after provider changes |
 | CDN/proxy logs — **MITIGATED IN CODE, pending deploy proof** | `dig` shows `…cdn.cloudflare.net` and responses carry `server: cloudflare`; the risk was full secret keys in `ClientRequestURI`. Share links now use hash fragments, and SPA API calls use static-path body-key aliases. Local CDP proof: opening `/#/secret/<key>` issued `POST /api/v3/guest/secret/preview` and no request path contained the key | Re-verify on deployed staging; keep no body logging, `no-store`, `no-referrer`, strict CSP. The opaque id still allows envelope retrieval, so this is not zero-knowledge (D-012); T-71 remains unresolved |
-| GitHub schedule never fired | 0 scheduled runs; all worker runs were manual; public repos can disable schedules after 60 days | Make a cron run fire, implement missing-run detection, keep repo active; do not rely on manual dispatch |
+| GitHub schedule never fired | 0 scheduled runs; all worker runs were manual; public repos can disable schedules after 60 days | Make a cron run fire, merge the implemented missing-run detection to `main` and verify a scheduled run, keep repo active; do not rely on manual dispatch |
 
 ## 9. Verification gate — what was run and what remains
 
@@ -278,8 +279,8 @@ gh api 'repos/aman-ali07/OneShotLink/actions/runs?event=schedule&per_page=10' --
 with a preflight exit 0 and every applicable check passing (T-70; the managed-Redis isolation
 skip is expected and recorded, not proof); provider-console evidence for Upstash plan/Auto
 Upgrade/Eviction and accepted no-isolation residual (T-71); rotating the disclosed staging token;
-CDN log-field exclusion or removal; a real scheduled webhook run, `staging` environment reviewers,
-missing-run detection, queue-lag alerting and worker egress restriction (K-46); a live encrypted
+CDN log-field exclusion or removal; a real scheduled webhook run, merged missing-run detection
+(reviewers already set — §1b:68), queue-lag alerting and worker egress restriction (K-46); a live encrypted
 backup export/inspection and a restore **on a copy**; and the final
 signed go/no-go.
 

@@ -30,6 +30,7 @@
   --ots-radius-sm: 6px;
   --ots-radius-md: 10px;
   --ots-radius-lg: 16px;
+  --ots-radius-pill: 999px;
   --ots-shadow-card: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.1);
   --ots-motion-fast: 120ms;
   --ots-motion-base: 200ms;
@@ -47,6 +48,8 @@
   --ots-text-3xl: 1.875rem;
   --ots-text-4xl: 2.25rem;
   --ots-text-display: 2.5rem;
+  --ots-text-hero: 3.5rem;
+  --ots-text-section: 2.125rem;
   --ots-text-help: var(--ots-text-sm);
 
   /* Semantic colours for states that already exist in the UI. */
@@ -56,6 +59,9 @@
   --ots-success-tint: color-mix(in srgb, var(--ots-success) 8%, var(--ots-surface));
   --ots-warning-tint: color-mix(in srgb, var(--ots-warning) 8%, var(--ots-surface));
   --ots-danger-tint: color-mix(in srgb, var(--ots-danger) 8%, var(--ots-surface));
+  --ots-accent-tint: color-mix(in srgb, var(--ots-accent) 10%, var(--ots-surface));
+  /* Hover surface is derived, not a new colour: it adapts to the dark theme. */
+  --ots-surface-hover: color-mix(in srgb, var(--ots-bg) 60%, var(--ots-surface));
 
   /* Rhythm steps used across views, named so they can converge later. */
   --ots-space-5: 20px;
@@ -73,6 +79,11 @@
   --ots-eyebrow-size: 0.75rem;
   --ots-eyebrow-tracking: 0.12em;
   --ots-mark-size: 36px;
+
+  /* One focus treatment for the SPA and the static site. */
+  --ots-focus-color: var(--ots-accent);
+  --ots-focus-width: 2px;
+  --ots-focus-offset: 2px;
 }
 
 /* Dark palette documented in DESIGN_SYSTEM.md §3. Follows the OS; there is no
@@ -119,6 +130,12 @@
   --radius-sm: var(--ots-radius-sm);
   --radius-md: var(--ots-radius-md);
   --radius-lg: var(--ots-radius-lg);
+  --radius-pill: var(--ots-radius-pill);
+  --color-accent-tint: var(--ots-accent-tint);
+  --color-surface-hover: var(--ots-surface-hover);
+  --color-success-tint: var(--ots-success-tint);
+  --color-warning-tint: var(--ots-warning-tint);
+  --color-danger-tint: var(--ots-danger-tint);
   --text-2xs: var(--ots-text-2xs);
   --text-xs: var(--ots-text-xs);
   --text-sm: var(--ots-text-sm);
@@ -128,6 +145,8 @@
   --text-2xl: var(--ots-text-2xl);
   --text-3xl: var(--ots-text-3xl);
   --text-4xl: var(--ots-text-4xl);
+  --text-hero: var(--ots-text-hero);
+  --text-section: var(--ots-text-section);
   --color-on-danger: var(--ots-on-danger);
   --color-accent-hover: var(--ots-accent-hover);
   --color-danger-hover: var(--ots-danger-hover);

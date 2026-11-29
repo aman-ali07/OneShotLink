@@ -15,6 +15,7 @@ describe("CopyButton", () => {
     await wrapper.get("button").trigger("click");
     await flushPromises();
     expect(wrapper.get("button").text()).toBe("Copied");
+    expect(wrapper.get("button").classes()).toContain("bg-success-tint");
     expect(wrapper.get('[role="status"]').text()).toContain("Copied to clipboard");
   });
 
@@ -43,6 +44,7 @@ describe("CopyButton", () => {
     await wrapper.get("button").trigger("click");
     await flushPromises();
 
+    expect(wrapper.get("button").classes()).toContain("bg-danger-tint");
     expect(wrapper.get('[role="status"]').text()).toContain("Copy failed");
   });
 });

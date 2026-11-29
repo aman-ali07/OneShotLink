@@ -156,11 +156,15 @@ module Onetime
 
     # One validator for every caller that accepts a caller-supplied TTL.
     def valid_ttl!(value)
-      ttl = begin
-        Integer(value.nil? ? default_ttl : value)
-      rescue ArgumentError, TypeError
+      candidate = value.nil? ? default_ttl : value
+      # Integer() silently truncates Floats and parses "1800.9"; validate the
+      # shape at the boundary so neither can slip into the allowlist.
+      unless candidate.is_a?(Integer) || (candidate.is_a?(String) && candidate.match?(/\A\d+\z/))
         raise ValidationError, "ttl must be an integer number of seconds"
       end
+
+      # Integer(str) reads a leading zero as octal; force base 10 for digit strings.
+      ttl = candidate.is_a?(String) ? Integer(candidate, 10) : candidate
       unless ttl_options.include?(ttl)
         raise ValidationError, "ttl must be one of: #{ttl_options.join(', ')}"
       end

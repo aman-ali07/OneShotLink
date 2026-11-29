@@ -1,7 +1,7 @@
 # OneShotLink — Test Report
 
 > **Point-in-time QA pass.** Some counts below are snapshots from earlier passes; the final
-> release totals are **307 backend examples / 35 frontend tests / 8 journeys**, recorded with
+> release totals are **342 backend examples / 41 frontend tests / 8 journeys**, recorded with
 > command output in `RELEASE_CHECKLIST.md` and `TESTING.md`.
 
 **Date:** 2026-11-21

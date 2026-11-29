@@ -67,7 +67,8 @@ async function submit() {
           type="email"
           autocomplete="email"
           required
-          class="w-full rounded-md border border-border-input bg-surface px-3 py-2 text-sm"
+          :aria-describedby="error ? 'signup-error' : undefined"
+          class="ots-inset w-full px-3 py-2 text-sm"
         />
       </div>
 
@@ -81,7 +82,7 @@ async function submit() {
           maxlength="256"
           required
           :aria-describedby="error ? 'password-help signup-error' : 'password-help'"
-          class="w-full rounded-md border border-border-input bg-surface px-3 py-2 text-sm"
+          class="ots-inset w-full px-3 py-2 text-sm"
         />
         <p id="password-help" class="text-xs text-muted">At least 12 bytes.</p>
       </div>
@@ -95,7 +96,7 @@ async function submit() {
           autocomplete="new-password"
           required
           :aria-describedby="error ? 'signup-error' : undefined"
-          class="w-full rounded-md border border-border-input bg-surface px-3 py-2 text-sm"
+          class="ots-inset w-full px-3 py-2 text-sm"
         />
       </div>
 

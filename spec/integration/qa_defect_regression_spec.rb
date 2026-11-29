@@ -158,13 +158,13 @@ RSpec.describe "QA defect regressions" do
     end
   end
 
-  it "refuses a ttl-less submission even when filed under a non-secret section" do
+  it "refuses a ttl-less submission in its own section before writing anything" do
     Dir.mktmpdir do |dir|
       path = File.join(dir, "no-ttl-submission.json")
       key = "request:secret:qa-omitted-ttl"
       File.write(path, JSON.generate(
         "format" => 2,
-        "customer" => { key => { "type" => "string", "value" => "opaque-answer" } }
+        "request_secret" => { key => { "type" => "string", "value" => "opaque-answer" } }
       ))
 
       expect { Onetime::Backup.restore(path) }.to raise_error(Onetime::Error, /without a TTL/)

@@ -60,7 +60,8 @@ async function submit() {
           type="email"
           autocomplete="email"
           required
-          class="w-full rounded-md border border-border-input bg-surface px-3 py-2 text-sm"
+          :aria-describedby="error ? 'signin-error' : undefined"
+          class="ots-inset w-full px-3 py-2 text-sm"
         />
       </div>
 
@@ -72,7 +73,7 @@ async function submit() {
           type="password"
           autocomplete="current-password"
           required
-          class="w-full rounded-md border border-border-input bg-surface px-3 py-2 text-sm"
+          class="ots-inset w-full px-3 py-2 text-sm"
           :aria-describedby="error ? 'signin-error' : undefined"
         />
       </div>

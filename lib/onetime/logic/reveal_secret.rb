@@ -93,6 +93,9 @@ module Onetime
           window: Config.passphrase_attempt_window
         )
       rescue Onetime::RateLimited => e
+        # Exhaustion is a security event, but the stream is identifier-only:
+        # never write the capability key or the guessed value into the audit.
+        Audit.record("secret.passphrase_budget_exhausted", detail: "scope=passphrase")
         # The generic error handler derives Retry-After and X-RateLimit-* from
         # the scope. This budget is keyed by secret id and uses a longer window,
         # so carry both so the 429 still honours API.md's header contract.

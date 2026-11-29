@@ -9,8 +9,9 @@
 > hostname) — app-side checks pass on the staging hostname, but no production-host preflight is
 > recorded; T-71 (Redis isolation) — **NOT ACHIEVED**, substitute controls only (TLS + token AUTH,
 > no IP allowlist/ACL/Private Link), and any `preflight.sh --skip-redis` PASS proves nothing about
-> isolation; K-46 (scheduled, signed webhook worker) — **CLOSED for staging only** (signed POST,
-> HMAC and replay proven on staging; production scheduling is not authorized). This is a free-tier
+> isolation; K-46 (scheduled, signed webhook worker) — **NOT CLOSED** (signed POST,
+> HMAC and replay proven manually on staging, but 0 scheduled runs, no merged liveness monitor and
+> no egress restriction; production scheduling is not authorized). This is a free-tier
 > beta, **not "production ready"**. The passphrase is an
 > access gate, not a second encryption key; **no "zero-knowledge" or "server cannot decrypt" claim
 > is made** (D-012). Public launch remains **NO-GO**.
@@ -92,7 +93,7 @@ tracked in T-146.
 
 | Gate | Status | Why |
 |---|---|---|
-| K-46 scheduled, signed webhook worker | **CLOSED for staging** | Workflow applied and merged (PR #2), `staging` environment with all four secrets, `SECRET` verified by decrypt test. Run `44945858274`: `claimed=3 delivered=1 retrying=0 failed=2 skipped=0` (two failures were deliveries encrypted under the earlier rotated key). Receiver captured one POST with `X-OneShotLink-Event: secret.created`, delivery id, and `X-OneShotLink-Signature` matching the independently computed HMAC-SHA256 exactly. Replay run `claimed=0 delivered=0`; receiver still has 2 requests (one local probe + one delivery); delivery record `status: delivered`, `attempts: 1`, `response_code: 200` |
+| K-46 scheduled, signed webhook worker | **NOT CLOSED** | Signed delivery evidence: workflow applied and merged (PR #2), `staging` environment with all four secrets, `SECRET` verified by decrypt test. Run `44945858274`: `claimed=3 delivered=1 retrying=0 failed=2 skipped=0` (two failures were deliveries encrypted under the earlier rotated key). Receiver captured one POST with `X-OneShotLink-Event: secret.created`, delivery id, and `X-OneShotLink-Signature` matching the independently computed HMAC-SHA256 exactly. Replay run `claimed=0 delivered=0`; receiver still has 2 requests (one local probe + one delivery); delivery record `status: delivered`, `attempts: 1`, `response_code: 200`. Scheduling, monitoring and egress are absent: 0 scheduled runs, the CI `worker-liveness` job is on `main` (`ba659a9`) but has never fired on schedule, and no egress restriction exists |
 | Cold-start measurement | **RUN — no wake observed** | 16-minute idle window (20:24:42Z→20:40:42Z) with no requests from this environment, then 20 timestamped `/health` probes every 5s: first probe `200 0.634635s`, all 20 probes `200` (0.298–0.635s); create→reveal `200 0.572171s`. No 503 or multi-second wake was observed. This does **not** disprove Render's documented 15-min idle spin-down (platform-internal health probes or the CDN may keep the service warm); it records what was measured. Full log: `/tmp/opencode/stage17-coldstart.log` |
 | Provider quota over-limit | **UNVERIFIED** | Upstash Free behavior above 500k commands/month is not documented; `CONFIG GET maxmemory-policy` returned no value on managed Redis |
 | Redis network isolation (T-71) | **NOT ACHIEVED** | Upstash Free has no IP allowlist/ACL/Private Link; TLS + token only |

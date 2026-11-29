@@ -60,7 +60,7 @@ const isActive = (to: string) => {
             // narrowest screens so the header cannot overflow at 320px.
             link.to === '/' ? 'hidden sm:inline-flex' : 'inline-flex',
             isActive(link.to)
-              ? 'bg-accent/10 text-accent'
+              ? 'bg-accent-tint text-accent'
               : 'text-muted hover:bg-bg hover:text-text',
           ]"
         >

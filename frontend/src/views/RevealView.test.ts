@@ -48,4 +48,23 @@ describe("RevealView route reuse", () => {
     expect(peekSecret).toHaveBeenCalledWith("second-key", expect.any(AbortSignal));
     expect(wrapper.find("#reveal-passphrase").exists()).toBe(true);
   });
+
+  it("says the secret was hidden, not that it never existed", async () => {
+    revealSecret.mockResolvedValue({
+      secret_value: "only-once",
+      metadata: { kind: "text", filename: null, created_at: null, ttl: 1800 },
+    });
+    const wrapper = await render();
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+
+    const hide = wrapper.findAll("button").find((button) => button.text() === "Hide secret");
+    expect(hide).toBeDefined();
+    await hide!.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("#gone-heading").text()).toBe("You hid the secret");
+    expect(wrapper.text()).not.toContain("it never existed");
+    expect(document.title).toBe("Secret hidden · OneShotLink");
+  });
 });

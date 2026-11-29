@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import AppAlert from "@/components/AppAlert.vue";
 import AppButton from "@/components/AppButton.vue";
 import CopyButton from "@/components/CopyButton.vue";
@@ -38,8 +38,13 @@ const payloadBytes = computed(() => chosenFile.value?.size ?? bytes.value);
 const limitBytes = computed(() => (mode.value === "file" ? maxFileBytes.value : maxBytes.value));
 // Keep the true ratio for the colour decision — clamping it to 100 made the
 // over-limit branch unreachable, so an oversized paste showed amber, not red.
-const usageRaw = computed(() => Math.round((payloadBytes.value / limitBytes.value) * 100));
+const usageRaw = computed(() =>
+  limitBytes.value > 0 ? Math.round((payloadBytes.value / limitBytes.value) * 100) : 0,
+);
 const usage = computed(() => Math.min(100, usageRaw.value));
+// Rounding to whole percent hides a small overshoot (2049/2048 rounds to 100),
+// so both the red meter and the AT warning use the true byte comparison.
+const overLimit = computed(() => limitBytes.value > 0 && payloadBytes.value > limitBytes.value);
 const link = computed(() => {
   if (!result.value) return "";
   // Hash route: the opaque id is in the fragment, which is never sent to the
@@ -92,6 +97,14 @@ async function chooseFile(event: Event) {
   }
 }
 
+// A draft can be typed and never submitted. Drop plaintext on navigation too,
+// not only after a successful create or reset (DESIGN_SYSTEM.md §6).
+onBeforeUnmount(() => {
+  secret.value = "";
+  textDraft.value = "";
+  passphrase.value = "";
+});
+
 onMounted(async () => {
   try {
     const config = await publicConfig();
@@ -104,7 +117,7 @@ onMounted(async () => {
     configReady.value = true;
   } catch {
     // Fail closed: without the server allowlist there is no valid TTL to send.
-    configNote.value = "Could not load server settings. Refresh the page to try again.";
+    configNote.value = "Settings unavailable. Refresh the page to try again.";
   }
 });
 
@@ -236,7 +249,7 @@ function reset() {
                   rows="8"
                   spellcheck="false"
                   autocomplete="off"
-                  aria-describedby="secret-help"
+                  :aria-describedby="error ? 'secret-help conceal-error' : 'secret-help'"
                   class="ots-inset w-full resize-y p-3 font-mono text-sm text-text placeholder:text-muted"
                   placeholder="Paste the value you want to share…"
                 />
@@ -247,7 +260,7 @@ function reset() {
                   id="file"
                   type="file"
                   class="ots-inset w-full p-3 text-sm text-text"
-                  aria-describedby="secret-help"
+                  :aria-describedby="error ? 'secret-help conceal-error' : 'secret-help'"
                   @change="chooseFile"
                 />
                 <p v-if="readingFile" class="text-xs text-muted" role="status">Reading file…</p>
@@ -258,12 +271,18 @@ function reset() {
 
               <div id="secret-help" class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
                 <span>{{ mode === 'file' ? 'Files are private only until the link is opened.' : 'Never put secrets in the URL or in an email.' }}</span>
-                <span>{{ payloadBytes }} / {{ limitBytes }} bytes</span>
+                <span v-if="configReady">{{ payloadBytes }} / {{ limitBytes }} bytes</span>
+                <span v-else-if="!configNote" role="status">Loading settings…</span>
+                <!-- The bar above is aria-hidden, so state the over-limit
+                     condition in text inside the field's described-by target. -->
+                <span v-if="overLimit" class="font-semibold text-danger">
+                  Over the limit — shorten this secret
+                </span>
               </div>
-              <div class="h-1 overflow-hidden rounded-full bg-border" aria-hidden="true">
+              <div v-if="configReady" class="h-1 overflow-hidden rounded-full bg-border" aria-hidden="true">
                 <div
-                  class="h-full rounded-full transition-[width] duration-200"
-                  :class="usageRaw > 100 ? 'bg-danger' : usageRaw > 90 ? 'bg-warning' : 'bg-accent'"
+                  class="h-full rounded-full transition-[width] duration-[var(--ots-motion-base)]"
+                  :class="overLimit ? 'bg-danger' : usageRaw > 90 ? 'bg-warning' : 'bg-accent'"
                   :style="{ width: `${usage}%` }"
                 />
               </div>
@@ -295,7 +314,7 @@ function reset() {
                   autocomplete="new-password"
                   maxlength="256"
                   class="ots-inset w-full px-3 py-2.5 text-sm"
-                  aria-describedby="passphrase-help"
+                  :aria-describedby="error ? 'passphrase-help conceal-error' : 'passphrase-help'"
                   placeholder="Leave empty for none"
                 />
                 <p id="passphrase-help" class="text-xs text-muted">
@@ -304,11 +323,11 @@ function reset() {
               </div>
             </div>
 
-            <AppAlert v-if="error" tone="danger">{{ error }}</AppAlert>
+            <AppAlert v-if="error" id="conceal-error" tone="danger">{{ error }}</AppAlert>
 
             <div class="flex flex-wrap items-center gap-4 pt-1">
               <AppButton type="submit" :loading="submitting" :disabled="!configReady">
-                {{ submitting ? "Creating link…" : "Create the link" }}
+                {{ configNote ? "Settings unavailable" : !configReady ? "Loading settings…" : submitting ? "Creating link…" : "Create the link" }}
               </AppButton>
               <span class="text-xs text-muted">No account needed on either end.</span>
             </div>

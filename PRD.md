@@ -162,7 +162,7 @@ As a small-team operator, I can enable accounts without PostgreSQL.
 7. ✅ Simple-mode signup → owner receipt → signout → signin verified in a browser;
    dashboard contains no secret plaintext.
 
-Criteria 1–4 were first verified on 2026-11-11; the suite is now 307 examples, 0 failures, plus a live Puma run.
+Criteria 1–4 were first verified on 2026-11-11; the suite is now 342 examples, 0 failures, plus a live Puma run.
 The browser vertical slice, headless journey, and the production Compose stack also
 passed. Strict production status still depends on the operational items in
 [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md); see [KNOWN_ISSUES.md](KNOWN_ISSUES.md).

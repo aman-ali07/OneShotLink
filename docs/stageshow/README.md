@@ -5,6 +5,84 @@ is opened and the one-time value appears beside the open screen. It is **not** a
 of the original service and copies no competitor identity; type, grid ground and the teal
 accent come from OneShotLink's own design language.
 
+## Backend implementation posture (2026-11-24)
+
+`../backend-implementation-posture.html` and its rendered `../backend-implementation-posture.png`
+are the `@stageshow` still coordinating the backend pass: one cropped capability window (11
+shipped and verified features, 5 gaps closed) and one straddling evidence card (328 specs /
+0 failures, red→green on every fix, restore preflight before writes, **Public launch: NO-GO**).
+Rendered
+1030×560 with `google-chrome --headless=new --no-sandbox --window-size=1030,560 --screenshot`,
+confirmed as a valid 1030×560 RGB PNG and visually checked. It illustrates `API.md` and
+`ARCHITECTURE.md`; it is not a screenshot of a live deployment.
+
+## Frontend design evolution (2026-11-24)
+
+`../frontend-design-evolution.html` and its rendered `../frontend-design-evolution.png` are the
+`@stageshow` still coordinating the frontend design pass with product engineering: one cropped
+design-system window (identity to keep verbatim, system elements to evolve, proof signals) and
+one straddling audit satellite (four parallel reviews, no competitor UI copied, no new
+dependency). The milestone rows map the approved improvements — secret hygiene, honest terminal
+copy, static brand mark, a11y gate coverage — to dependencies and priority. Rendered 1030×560
+with `google-chrome --headless=new --no-sandbox --window-size=1030,560 --screenshot`, confirmed
+as a valid 1030×560 RGB PNG and visually checked for crop, hierarchy, clipping and label wraps.
+It illustrates `DESIGN_SYSTEM.md` and the frontend audit pass; it is not a deployed screenshot.
+
+## Architecture and implementation posture (2026-11-24)
+
+`../architecture-posture.html` and its rendered `../architecture-posture.png` are the
+`@stageshow` still coordinating the architecture/plan refresh with product engineering: one
+cropped implementation-plan window (byte-correct password, contract truth, operator gates,
+fail-safe reveal copy, webhook reliability) with one straddling evidence card. Real words
+are limited to the milestones, dependencies and honest gate statuses; filler bars carry the
+rest. The card keeps the current baseline on its face — **307 backend specs / 0 failures,
+35 Vitest tests, 8 browser journeys, 11/11 must-haves (80.8 parity)** — and the blockers:
+**Public launch: NO-GO** (T-70/T-71/K-46) and **passphrase ≠ E2EE**. It illustrates
+`../ARCHITECTURE.md` and `../IMPLEMENTATION_PLAN.md`, not a deployed dashboard.
+
+Verification: rendered with `google-chrome --headless --no-sandbox --window-size=1030,560`
+→ PNG `1030 x 560`; a `puppeteer-core` pass reported
+`{"errors":[],"docWidth":1030,"docHeight":560,"sat":4,"rows":6}` (no page errors, no
+document overflow; the window bleeds off the crop by design).
+
+A second coordination still for the same refresh, `../product-engineering-posture.html` /
+`.png`, shows the architecture-and-next-increment window (multibyte password fix, OpenAPI
+alias fidelity, fail-safe reveal copy, CI log hygiene) with the parity/gate satellite. It was
+independently verified in this pass with `puppeteer-core`: `{"errors":[],"docWidth":1030,
+"docHeight":560}`. Both stills illustrate the same plan; neither is a deployed screenshot.
+
+## Security hardening still (2026-11-24)
+
+`../security-hardening-posture.html` / `.png` coordinates the fifth security review with product
+engineering: one cropped control window (AES-GCM + v3 MAC, atomic single-use, auth/CSRF, CI log
+hygiene, rotation race) and one straddling residual-risk satellite (333 specs / 0 failures; S4
+residuals documented; no E2EE claim; **Public launch: NO-GO**). Rendered 1030×560 and verified
+with `puppeteer-core`: `{"errs":[],"docWidth":1030,"docHeight":560,"rows":6,"sat":4}`. It
+illustrates `../SECURITY_AUDIT.md` §20, and was reused for the sixth pass recorded in §21 (339 specs
+/ 0 failures, six S4 fixes). It is not a live dashboard.
+
+## Backend implementation still (2026-11-24)
+
+`../backend-implementation-posture.html` / `.png` coordinates the backend verification and gap
+closure with product engineering: one cropped capability window (create/encrypted store, atomic
+reveal, expiry/passphrase, burn/owner auth, counted silent failures) and one straddling evidence
+satellite (328 specs / 0 failures; red→green on every fix; restore preflight before writes;
+**Public launch: NO-GO**). Rendered 1030×560 and verified with `puppeteer-core`:
+`{"errs":[],"docWidth":1030,"docHeight":560,"rows":6,"sat":4}`. It illustrates
+`../BACKEND_IMPLEMENTATION.md`, not a running system.
+
+## Frontend design and implementation stills (2026-11-24)
+
+`../frontend-design-v2.html` / `.png` and `../frontend-evolution-plan.html` / `.png` are the
+`@stageshow` stills for the fourth frontend pass: one cropped design-system window (warm
+ground, focus/motion tokens, type rhythm, loading states, accessible controls) and one cropped
+implementation window (config load state, peek skeleton, copyable receipts, in-app burn confirm,
+byte-correct password), each with a straddling evidence satellite. They depict OneShotLink's own
+design language and plan — no competitor UI or copy was reproduced. Both were rendered at
+1030×560 and verified with `puppeteer-core`:
+`{"errors":[],"docWidth":1030,"docHeight":560,"rows":6}` (3 and 4 satellite lines respectively).
+They illustrate `../DESIGN_SYSTEM.md` §14 and `../IMPLEMENTATION_PLAN.md`, not live dashboards.
+
 Files:
 - `index.tsx` / `card.css` — the stage, copied from the `static-card` gold structure and
   restyled with OneShotLink copy and tokens.

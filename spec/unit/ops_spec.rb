@@ -49,6 +49,19 @@ RSpec.describe "Audit, backup, and key rotation" do
       expect(described_class.record("customer.signin", actor_id: "cust-7", request_id: "req-42")).to be(false)
       expect(Onetime::Metrics.snapshot[:best_effort_failures]["audit"]).to eq(1)
     end
+
+    it "swallows a non-Redis error from entry building without weakening validation" do
+      expect { described_class.record("secret.plaintext_leak") }.to raise_error(ArgumentError)
+
+      allow(Onetime::Crypto).to receive(:derive).and_raise(StandardError, "derive failed")
+      Onetime::Metrics.reset!
+      expect(Onetime.logger).to receive(:error).with(a_string_including("audit_write_failed"))
+
+      expect do
+        expect(described_class.record("customer.signin", actor_id: "cust-8", ip: "203.0.113.9")).to be(false)
+      end.not_to raise_error
+      expect(Onetime::Metrics.snapshot[:best_effort_failures]["audit"]).to eq(1)
+    end
   end
 
   describe Onetime::Logic::RotateKey do
@@ -229,6 +242,24 @@ RSpec.describe "Audit, backup, and key rotation" do
       end
     end
 
+    it "refuses an oversized backup file before reading or writing anything" do
+      objid, = Onetime::Models::Secret.create(plaintext: "intact", ttl: 600)
+      object_key = Onetime::Models::Secret.object_key(objid)
+      before = Onetime::Store.redis.get(object_key)
+
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "huge.json")
+        # Sparse file: a directory entry, not 64 MiB of allocated blocks.
+        File.open(path, "wb") { |f| f.truncate(described_class::MAX_BACKUP_BYTES + 1) }
+
+        # force: true proves the size guard fires before the overwrite guard,
+        # and Onetime::Error proves it fires before JSON.parse (ParserError).
+        expect { described_class.restore(path, force: true) }
+          .to raise_error(Onetime::Error, /too large/)
+        expect(Onetime::Store.redis.get(object_key)).to eq(before)
+      end
+    end
+
     it "writes the backup file with owner-only permissions" do
       Dir.mktmpdir do |dir|
         path = File.join(dir, "dump.json")
@@ -323,6 +354,32 @@ RSpec.describe "Audit, backup, and key rotation" do
         }
         File.write(path, JSON.generate(payload))
         expect { described_class.restore(path) }.to raise_error(Onetime::Error, /outside the restorable/)
+      end
+    end
+
+    it "rejects a queue-prefix escape that shares the webhook queue prefix" do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "queue-escape.json")
+        payload = {
+          "format" => 1,
+          "webhook_queue" => { "webhook:queue-evil" => { "type" => "zset", "value" => [] } }
+        }
+        File.write(path, JSON.generate(payload))
+        expect { described_class.restore(path) }.to raise_error(Onetime::Error, /outside the restorable/)
+        expect(Onetime::Store.redis.exists?("webhook:queue-evil")).to be(false)
+      end
+    end
+
+    it "rejects an entry filed under the wrong section" do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "wrong-section.json")
+        payload = {
+          "format" => 1,
+          "customer" => { "secret:object:planted" => { "type" => "string", "value" => "x", "ttl" => 60 } }
+        }
+        File.write(path, JSON.generate(payload))
+        expect { described_class.restore(path) }.to raise_error(Onetime::Error, /outside the restorable/)
+        expect(Onetime::Store.redis.exists?("secret:object:planted")).to be(false)
       end
     end
 

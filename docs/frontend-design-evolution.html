@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>OneShotLink — frontend design evolution</title>
+<style>
+  /* @stageshow still for product design + implementation planning.
+     One cropped design-system window, one straddling audit satellite.
+     Real words carry the decisions; bars are filler. No competitor UI. */
+  :root{
+    --ink:#1c1917;--ink-2:#57534e;--ink-3:#8a8178;--line:#e7e5e4;
+    --line-faint:#f1efec;--surface:#fff;--canvas:#fafaf9;
+    --accent:#0f766e;--accent-tint:#e6f4f1;--ok:#15803d;--amber:#b45309;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:#fff}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased}
+  .stage{position:relative;width:1030px;height:560px;overflow:hidden;margin:0 auto}
+  .window{position:absolute;left:90px;top:26px;width:1120px;height:700px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 50px rgba(28,25,23,.16);overflow:hidden}
+  .chrome{height:38px;display:flex;align-items:center;gap:14px;padding:0 14px;border-bottom:1px solid var(--line);background:#fcfcfb}
+  .dots{display:flex;gap:6px}.dot{width:9px;height:9px;border-radius:50%;background:#dcd8d3}
+  .brand{font-size:12px;font-weight:650;letter-spacing:-.01em}.crumb{font-size:12px;color:var(--ink-3)}
+  .pill{margin-left:auto;width:96px;height:20px;border-radius:6px;background:#f1efec}
+  .body{display:flex;height:calc(100% - 38px)}
+  .rail{width:158px;flex:none;border-right:1px solid var(--line);padding:18px 10px;background:var(--canvas)}
+  .nav{display:flex;align-items:center;gap:10px;height:30px;padding:0 10px;border-radius:7px;font-size:12px;color:var(--ink-2)}
+  .nav.on{background:var(--accent-tint);color:var(--accent);font-weight:600}
+  .nav i{width:12px;height:12px;border-radius:4px;background:#d6d3ce;flex:none}.nav.on i{background:var(--accent)}
+  .label{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);padding:18px 10px 8px}
+  .main{flex:1;min-width:0;padding:22px 24px}
+  .head{display:flex;align-items:baseline;margin-bottom:14px}
+  .title{font-size:18px;font-weight:650;letter-spacing:-.02em}.sub{font-size:12px;color:var(--ink-3);margin-left:10px}
+  .count{margin-left:auto;font-size:12px;color:var(--ink-2)}
+  .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;max-width:790px}
+  .card{border:1px solid var(--line);border-radius:10px;padding:13px 15px;background:#fff}
+  .card h3{margin:0 0 9px;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+  .line{display:flex;align-items:center;gap:8px;height:28px;font-size:12px;color:var(--ink-2)}
+  .line b{color:var(--ink);font-weight:600}
+  .line .m{width:7px;height:7px;border-radius:50%;background:var(--accent);flex:none}
+  .line .m.g{background:var(--ok)}.line .m.a{background:var(--amber)}
+  .th,.row{display:grid;grid-template-columns:158px 1fr 84px 84px;gap:12px;align-items:center;max-width:790px}
+  .th{height:26px;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);border-bottom:1px solid var(--line);margin-top:14px}
+  .row{height:48px;border-bottom:1px solid var(--line-faint)}
+  .row.sel{background:#f7faf9;border-radius:8px}
+  .name{font-size:13px;font-weight:550}.dep{font-size:12px;color:var(--ink-2)}
+  .tag{font-size:10px;font-weight:700;height:20px;line-height:20px;text-align:center;border-radius:5px;width:56px;color:var(--accent);background:var(--accent-tint)}
+  .tag.a{color:var(--amber);background:#fdf3e7}
+  .state{font-size:12px;color:var(--ink-2)}.state.ok{color:var(--ok);font-weight:600}
+  .bar{height:7px;border-radius:4px;background:#eae8e4}.bar.w70{width:70%}.bar.w52{width:52%}
+  .sat{position:absolute;left:18px;bottom:24px;width:244px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(28,25,23,.16);padding:16px 18px 12px}
+  .sat h4{margin:0 0 10px;font-size:12px;font-weight:650}
+  .sat .l{display:flex;gap:9px;align-items:center;height:27px;font-size:12px;color:var(--ink-2)}
+  .sat .l .m{width:6px;height:6px;border-radius:50%;background:var(--accent);flex:none}
+  .sat .f{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line-faint);margin-top:8px;padding-top:10px;font-size:11px;color:var(--ink-3)}
+  .sat .f b{color:var(--ink);font-size:10px;white-space:nowrap}
+</style>
+</head>
+<body>
+  <div class="stage">
+    <div class="window">
+      <div class="chrome">
+        <div class="dots"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+        <span class="brand">OneShotLink</span><span class="crumb">/ design / system &amp; plan</span>
+        <span class="pill"></span>
+      </div>
+      <div class="body">
+        <aside class="rail">
+          <div class="nav on"><i></i>Overview</div>
+          <div class="nav"><i></i>Tokens</div>
+          <div class="nav"><i></i>Typography</div>
+          <div class="nav"><i></i>Components</div>
+          <div class="nav"><i></i>Landing</div>
+          <div class="label">Surfaces</div>
+          <div class="nav"><i></i>Create</div>
+          <div class="nav"><i></i>Reveal</div>
+          <div class="nav"><i></i>Dashboard</div>
+          <div class="nav"><i></i>Accessibility</div>
+        </aside>
+        <div class="main">
+          <div class="head">
+            <div><span class="title">Design system &amp; next fixes</span><span class="sub">2026-11-24 · warm paper + teal</span></div>
+            <div class="count">Vue 3 · Vite · Tailwind · Zod</div>
+          </div>
+          <div class="cards">
+            <div class="card">
+              <h3>Keep verbatim</h3>
+              <div class="line"><span class="m g"></span><b>Chain mark + teal</b></div>
+              <div class="line"><span class="m"></span><b>System type stack</b></div>
+              <div class="line"><span class="m"></span><b>AA in both themes</b></div>
+            </div>
+            <div class="card">
+              <h3>Evolve</h3>
+              <div class="line"><span class="m"></span><b>Display type scale</b></div>
+              <div class="line"><span class="m"></span><b>Panel + rail rhythm</b></div>
+              <div class="line"><span class="m a"></span><b>Component state feedback</b></div>
+            </div>
+            <div class="card">
+              <h3>Proof</h3>
+              <div class="line"><span class="m g"></span><b>12/12 contrast pairs</b></div>
+              <div class="line"><span class="m"></span><b>36 Vitest · 8 journeys</b></div>
+              <div class="line"><span class="m a"></span><b>NO-GO: operator gates</b></div>
+            </div>
+          </div>
+          <div class="th"><span>Improvement</span><span>Depends on</span><span>Priority</span><span>State</span></div>
+          <div class="row sel">
+            <span class="name">Secret hygiene</span>
+            <span class="dep">Unmount cleanup + abort</span>
+            <span><span class="tag">P0</span></span>
+            <span class="state ok">Ready</span>
+          </div>
+          <div class="row">
+            <span class="name">Honest terminal copy</span>
+            <span class="dep">Hide ≠ gone, CTA truth</span>
+            <span><span class="tag">P0</span></span>
+            <span class="state ok">Ready</span>
+          </div>
+          <div class="row">
+            <span class="name">Static brand mark</span>
+            <span class="dep">Reuse favicon chain</span>
+            <span><span class="tag">P1</span></span>
+            <span class="state">Planned</span>
+          </div>
+          <div class="row">
+            <span class="name">A11y gate coverage</span>
+            <span class="dep">Dashboard + form states</span>
+            <span><span class="tag a">P1</span></span>
+            <span class="state">Planned</span>
+          </div>
+          <div class="row">
+            <span class="bar w70"></span>
+            <span class="bar w52"></span>
+            <span><span class="tag">P2</span></span>
+            <span class="state">Planned</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="sat">
+      <h4>Four parallel audits</h4>
+      <div class="l"><span class="m"></span>UX · visual · a11y · architecture</div>
+      <div class="l"><span class="m"></span>No competitor UI copied</div>
+      <div class="l"><span class="m"></span>No new dependency</div>
+      <div class="f"><span>Design doc&nbsp; </span><b>DESIGN_SYSTEM.md</b></div>
+    </div>
+  </div>
+</body>
+</html>

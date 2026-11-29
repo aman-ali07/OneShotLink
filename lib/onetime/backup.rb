@@ -19,6 +19,9 @@ module Onetime
   module Backup
     FORMAT_VERSION = 2
     SUPPORTED_FORMATS = [1, 2].freeze
+    # A restore reads the whole file into memory. Bound it so a corrupt or
+    # hostile dump cannot exhaust the process before validation even runs.
+    MAX_BACKUP_BYTES = 64 * 1024 * 1024
     # A backup is a point-in-time view of a schema, not just of keys. Without
     # this marker a restore onto an empty instance leaves schema:version at 0
     # while the restored data is already at version 1's shape, so the next
@@ -75,6 +78,10 @@ module Onetime
     # that already exist, so an old backup cannot silently resurrect consumed
     # secrets or replace live customer records.
     def restore(path, force: false)
+      # Reject an oversized file before reading it: the message is deliberately
+      # free of the path and any keys, which are bearer capabilities.
+      raise Error, "Backup file is too large" if File.size(path) > MAX_BACKUP_BYTES
+
       data = JSON.parse(File.read(path))
       unless SUPPORTED_FORMATS.include?(data["format"])
         raise Error, "Unsupported backup format: #{data['format'].inspect}"
@@ -131,16 +138,23 @@ module Onetime
         raise Error, "Backup section #{section} must be an object" unless entries.is_a?(Hash)
 
         entries.each do |key, entry|
-          raise Error, "Backup entry #{key} must be an object" unless entry.is_a?(Hash)
+          # A key must belong to the section that carries it. Without this a
+          # crafted dump could file a secret object under `customer` and pass
+          # the global prefix check. Error text is count/section only: keys
+          # carry bearer capabilities and must never be echoed.
+          unless section_key_allowed?(section, key)
+            raise Error, "Backup contains an entry outside the restorable namespaces for section #{section}"
+          end
+          raise Error, "Backup entry in #{section} must be an object" unless entry.is_a?(Hash)
 
           kind = entry["type"] || (entry.key?("raw") ? "raw" : (entry["value"].is_a?(Hash) ? "hash" : "string"))
           expected = { "raw" => String, "string" => String, "hash" => Hash, "zset" => Array, "set" => Array }
           unless expected.key?(kind)
-            raise Error, "Backup entry #{key} has unsupported type: #{kind.inspect}"
+            raise Error, "Backup entry in #{section} has unsupported type: #{kind.inspect}"
           end
           payload = kind == "raw" ? entry["raw"] : entry["value"]
           unless payload.is_a?(expected.fetch(kind))
-            raise Error, "Backup entry #{key} has a malformed #{kind} payload"
+            raise Error, "Backup entry in #{section} has a malformed #{kind} payload"
           end
 
           # Encrypted payloads and submitted answers must expire: a bare SET on
@@ -157,7 +171,7 @@ module Onetime
                             "request:secret:", "webhook:delivery:")
           if expires_must_be_positive
             ttl = Integer(entry["ttl"], exception: false)
-            raise Error, "Backup entry #{key} is a secret without a TTL" unless ttl&.positive?
+            raise Error, "Backup entry in #{section} is a secret without a TTL" unless ttl&.positive?
           end
         end
       end
@@ -165,13 +179,30 @@ module Onetime
     private_class_method :validate_entries!
 
     def validate_keys!(keys)
-      bad = keys.reject do |key|
-        (key == Migrate::SCHEMA_KEY || restorable_prefixes.any? { |prefix| key.start_with?(prefix) }) &&
-          DENIED_PREFIXES.none? { |prefix| key.start_with?(prefix) }
-      end
+      bad = keys.reject { |key| restorable_key?(key) }
       raise Error, "Backup contains #{bad.length} key(s) outside the restorable namespaces" unless bad.empty?
     end
     private_class_method :validate_keys!
+
+    # `webhook:queue` is an exact key, not a prefix: without the exact check a
+    # sibling like `webhook:queue-evil` would slip through `start_with?`.
+    def restorable_key?(key)
+      return true if key == Migrate::SCHEMA_KEY
+      return false if DENIED_PREFIXES.any? { |prefix| key.start_with?(prefix) }
+
+      SECTIONS.any? do |section, prefix|
+        section == "webhook_queue" ? key == prefix : key.start_with?(prefix)
+      end
+    end
+    private_class_method :restorable_key?
+
+    def section_key_allowed?(section, key)
+      prefix = SECTIONS.fetch(section)
+      return key == prefix if section == "webhook_queue"
+
+      key.start_with?(prefix) && key.length > prefix.length
+    end
+    private_class_method :section_key_allowed?
 
     # Parse and bound the marker during pre-flight so a corrupt or future
     # schema version is refused before a single key is written.

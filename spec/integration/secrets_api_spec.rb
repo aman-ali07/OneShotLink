@@ -66,6 +66,15 @@ RSpec.describe "Secret lifecycle API" do
         expect(last_response.headers["X-RateLimit-Remaining"]).to eq("0")
         expect(Onetime::Store.redis.exists?(object_key)).to be(true)
 
+        # Exhaustion is a security event: it must be auditable without writing
+        # the bearer capability or the guessed value anywhere.
+        event = Onetime::Audit.recent(limit: 100).find do |entry|
+          entry["event"] == "secret.passphrase_budget_exhausted"
+        end
+        expect(event).not_to be_nil
+        expect(event["detail"].to_s).not_to include(key)
+        expect(event["detail"].to_s).not_to include("wrong-two")
+
         # The budget is a window, not a lockout: after it expires the right
         # passphrase still reveals the untouched record.
         Onetime::Store.redis.del("limiter:#{key}:passphrase", "limiter:#{key}:passphrase:counter")
@@ -401,6 +410,43 @@ RSpec.describe "Secret lifecycle API" do
         create_v3(secret: "a" * 17)
         expect(last_response.status).to eq(413)
       end
+    end
+
+    it "refuses a 129-byte capability on body aliases and path routes without consuming the secret" do
+      # The key ceiling is a domain rule enforced before any store touch, on
+      # both the body-key aliases and the dynamic path routes. Assert the
+      # observable HTTP contract (typed 422) and that the real record survives.
+      secret = "ceiling-secret"
+      key = create_v3(secret: secret, ttl: 1800)["secret_key"]
+      object_key = Onetime::Models::Secret.object_key(key)
+      long_key = "a" * (Onetime::Ids::MAX_KEY_BYTES + 1)
+      expect(long_key.bytesize).to eq(129)
+
+      # Body-key aliases (the safer client path: the capability never hits a
+      # logged path). Preview validates via validate_capability_key!; reveal
+      # validates via RevealSecret#validate_key.
+      post "/api/v3/guest/secret/preview", JSON.generate(key: long_key), JSON_HEADERS
+      expect(last_response.status).to eq(422)
+      expect(JSON.parse(last_response.body).dig("error", "code")).to eq("validation_error")
+
+      post "/api/v3/guest/secret/reveal", JSON.generate(key: long_key), JSON_HEADERS
+      expect(last_response.status).to eq(422)
+      expect(JSON.parse(last_response.body).dig("error", "code")).to eq("validation_error")
+
+      # Dynamic path routes carry the same ceiling.
+      post "/api/v3/guest/secret/#{long_key}/reveal", JSON.generate({}), JSON_HEADERS
+      expect(last_response.status).to eq(422)
+      expect(JSON.parse(last_response.body).dig("error", "code")).to eq("validation_error")
+
+      get "/api/v3/guest/secret/#{long_key}"
+      expect(last_response.status).to eq(422)
+      expect(JSON.parse(last_response.body).dig("error", "code")).to eq("validation_error")
+
+      # Nothing was consumed: the real record is intact and still reveals once.
+      expect(Onetime::Store.redis.exists?(object_key)).to be(true)
+      reveal_v3(key)
+      expect(last_response.status).to eq(200)
+      expect(JSON.parse(last_response.body)["secret_value"]).to eq(secret)
     end
 
     it "treats an empty passphrase as absent and enforces the 8-byte floor" do

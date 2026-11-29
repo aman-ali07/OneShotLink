@@ -54,6 +54,8 @@ const requestNoteTone = ref<"success" | "danger">("success");
 const revealedRequest = ref<{ value: string; label: string } | null>(null);
 const revealingKey = ref("");
 const burningKey = ref("");
+const confirmBurnId = ref("");
+const loadNote = ref("");
 const receiptError = ref("");
 const receiptNote = ref("");
 const webhooks = ref<Webhook[]>([]);
@@ -102,6 +104,7 @@ function handleActionError(cause: unknown): string {
 
 async function load() {
   loading.value = true;
+  loadNote.value = "";
   error.value = "";
   unavailable.value = "";
   try {
@@ -128,12 +131,20 @@ async function load() {
     }
   } finally {
     loading.value = false;
+    // The skeleton is removed on load; keep a stable status node so assistive
+    // technology is told the section finished instead of going silent.
+    loadNote.value = error.value ? "Could not load your account." : "Account loaded.";
   }
 }
 
 function requestLink(key: string): string {
   // Hash fragment keeps the request capability out of CDN access logs.
   return `${window.location.origin}/#/request/${encodeURIComponent(key)}`;
+}
+
+function secretLink(receipt: Receipt): string {
+  // Same hash-fragment rule as the create result and the incoming requests.
+  return `${window.location.origin}/#/secret/${encodeURIComponent(receipt.identifier)}`;
 }
 
 async function copyRequestLink(key: string): Promise<boolean> {
@@ -184,9 +195,14 @@ function receiptStatus(receipt: Receipt): string {
 const TERMINAL_STATUSES = ["revealed", "burned"];
 
 async function burnLink(receipt: Receipt) {
-  if (!window.confirm("Destroy this secret now? The link stops working immediately and cannot be undone.")) {
+  // In-app two-step confirmation replaces window.confirm: keyboard accessible,
+  // consistent with webhook/account confirmation, and no browser dialog.
+  if (confirmBurnId.value !== receipt.identifier) {
+    confirmBurnId.value = receipt.identifier;
+    receiptError.value = "";
     return;
   }
+  confirmBurnId.value = "";
   burningKey.value = receipt.identifier;
   receiptError.value = "";
   receiptNote.value = "";
@@ -274,7 +290,7 @@ async function updatePassword() {
   actionError.value = "";
   actionNote.value = "";
   if (new TextEncoder().encode(newPassword.value).length < 12) {
-    actionError.value = "Choose a password with at least 12 characters.";
+    actionError.value = "Choose a password of at least 12 bytes.";
     return;
   }
 
@@ -340,11 +356,13 @@ onBeforeUnmount(() => {
   deletePassword.value = "";
   confirmDelete.value = false;
   confirmHookId.value = "";
+  confirmBurnId.value = "";
 });
 </script>
 
 <template>
   <div class="space-y-8">
+    <span class="sr-only" aria-live="polite">{{ loadNote }}</span>
     <section v-if="loading" class="ots-panel space-y-4 p-8" aria-live="polite" aria-busy="true">
       <p class="ots-eyebrow">Account</p>
       <div class="h-8 w-48 animate-pulse rounded bg-border" aria-hidden="true" />
@@ -416,7 +434,7 @@ onBeforeUnmount(() => {
           <AppAlert v-if="receiptNote" tone="success">{{ receiptNote }}</AppAlert>
 
         <p v-if="receipts.length === 0" class="rounded-md border border-border bg-surface p-4 text-sm text-muted">
-          No links yet. <RouterLink to="/" class="font-semibold text-accent hover:underline">Create one from the home page</RouterLink>.
+          No links yet. <RouterLink to="/" class="ots-link">Create one from the home page</RouterLink>.
         </p>
 
         <ul v-else class="divide-y divide-border rounded-md border border-border bg-surface">
@@ -424,7 +442,7 @@ onBeforeUnmount(() => {
             <div class="space-y-1">
               <RouterLink
                 :to="receipt.secret_url ?? `/secret/${receipt.identifier}`"
-                class="font-mono text-sm text-accent underline underline-offset-2"
+                class="break-all min-w-0 font-mono text-sm text-accent underline underline-offset-2"
               >
                 {{ receipt.identifier }}
               </RouterLink>
@@ -440,6 +458,7 @@ onBeforeUnmount(() => {
                   receiptStatus(receipt) === 'previewed' ? 'Link opened, not yet viewed' : 'Waiting to be opened'
                 }}
               </p>
+              <CopyButton :text="secretLink(receipt)" label="Copy link" />
             </div>
             <AppButton
               v-if="!TERMINAL_STATUSES.includes(receiptStatus(receipt))"
@@ -448,7 +467,7 @@ onBeforeUnmount(() => {
               :loading="burningKey === receipt.identifier"
               @click="burnLink(receipt)"
             >
-              {{ burningKey === receipt.identifier ? 'Destroying…' : 'Destroy now' }}
+              {{ burningKey === receipt.identifier ? 'Destroying…' : confirmBurnId === receipt.identifier ? 'Confirm destroy' : 'Destroy now' }}
             </AppButton>
           </li>
         </ul>
@@ -634,7 +653,7 @@ onBeforeUnmount(() => {
               type="password"
               autocomplete="current-password"
               required
-              class="w-full rounded-md border border-border-input bg-surface px-3 py-2 text-sm"
+              class="ots-inset w-full px-3 py-2 text-sm"
             />
           </div>
           <div class="space-y-2">
@@ -644,13 +663,13 @@ onBeforeUnmount(() => {
               v-model="newPassword"
               type="password"
               autocomplete="new-password"
-              minlength="12"
               maxlength="256"
               required
-              class="w-full rounded-md border border-border-input bg-surface px-3 py-2 text-sm"
+              :aria-describedby="actionError ? 'password-error' : undefined"
+              class="ots-inset w-full px-3 py-2 text-sm"
             />
           </div>
-          <AppAlert v-if="actionError" tone="danger">{{ actionError }}</AppAlert>
+          <AppAlert v-if="actionError" id="password-error" tone="danger">{{ actionError }}</AppAlert>
           <AppAlert v-if="actionNote" tone="success">{{ actionNote }}</AppAlert>
           <AppButton type="submit" :loading="changing">
             {{ changing ? "Updating…" : "Update password" }}
@@ -673,7 +692,7 @@ onBeforeUnmount(() => {
               type="password"
               autocomplete="current-password"
               required
-              class="w-full rounded-md border border-border-input bg-surface px-3 py-2 text-sm"
+              class="ots-inset w-full px-3 py-2 text-sm"
             />
           </div>
           <AppButton type="submit" variant="danger" :loading="deleting">
@@ -687,7 +706,9 @@ onBeforeUnmount(() => {
     <section v-else-if="unavailable" class="ots-panel mx-auto max-w-md space-y-5 p-8">
       <p class="ots-eyebrow">Account</p>
       <h1 class="ots-title-compact">Accounts unavailable</h1>
-      <AppAlert tone="danger">{{ unavailable }}</AppAlert>
+      <!-- A permanent 501 is information, not a failed action or a destructive
+           state: red would imply the visitor did something wrong. -->
+      <AppAlert tone="info">{{ unavailable }}</AppAlert>
       <AppButton variant="secondary" @click="router.push('/')">Share a secret instead</AppButton>
     </section>
 

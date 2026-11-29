@@ -68,8 +68,8 @@ decrypted are the exact bytes compared and deleted, so an intervening mutation c
 the wrong record to be destroyed. Two concurrent reveals produce one winner (`200`) and
 one or more `404`s — covered by an 8-way race spec.
 
-Reveal order is: fetch → `verify_meta!` → verify passphrase → decrypt → atomic consume → receipt/index
-cleanup (D-013). A rotated or wrong `SECRET`, a corrupt record or a wrong passphrase all
+Reveal order is: fetch → `verify_meta!` → per-secret passphrase budget (D-012b) → verify passphrase
+→ decrypt → atomic consume → receipt/index cleanup (D-013). A rotated or wrong `SECRET`, a corrupt record or a wrong passphrase all
 fail **before** the irreversible step and leave the secret readable.
 
 Key rotation uses a separate compare-and-swap script (`Store.rewrite_if_unchanged`) with

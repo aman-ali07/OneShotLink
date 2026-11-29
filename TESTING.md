@@ -1,7 +1,7 @@
 # Testing
 
-> **Status: 307 backend examples, 0 failures (2026-11-21), plus eight verified headless
-> browser journeys and a Compose smoke test.** Ruby/Bundler are not installed on the
+> **Status: 342 backend examples, 0 failures (2026-11-29), plus 41 Vitest tests, eight
+> previously verified headless browser journeys and a Compose smoke test.** Ruby/Bundler are not installed on the
 > host, so backend tests run in the `ots-dev` Docker image against Redis DB 15. Lifecycle,
 > passphrase, TTL, at-rest encryption, concurrency, v1, rate limits, and simple-mode
 > accounts are implemented. The Vue build/typecheck passes, Vitest covers the API client,
@@ -48,7 +48,7 @@ Frontend:
 
 ```bash
 npm --prefix frontend ci
-npm --prefix frontend run test        # vitest: 35 tests (schema, errors, components, views, formatter, static CTA)
+npm --prefix frontend run test        # vitest: 41 tests (schema, errors, components, views, formatter, static CTA)
 npm --prefix frontend run typecheck
 npm --prefix frontend run build       # also the gate for the SPA shell in Rack
 ```
@@ -114,7 +114,7 @@ server or a second suite can neither be flushed nor make a run under-report. Nev
 | `e2e/webhooks.mjs` | 1 journey | endpoint create, one-time signing secret, list/signing-secret redaction, metadata event |
 | `e2e/a11y.mjs` | 40 states | axe-core WCAG 2.2 AA over 7 routes × 4 viewports + 5 reveal phases + 7 dark-theme states; 0 violations, no rule excluded |
 
-Backend total: **307 examples, 0 failures**; frontend: **35 Vitest tests, 0 failures**
+Backend total: **342 examples, 0 failures** (seed 24053, 1m21s); frontend: **41 Vitest tests, 0 failures**
 (17 API-client, 11 component/formatter/view tests plus 2 Dashboard copy-result tests under jsdom).
 Accessibility is gated separately by `e2e/a11y.mjs` (axe-core, WCAG 2.2 AA, 40 states across
 320/375/768/1280 px, including 7 dark-theme states, 0 violations) — see §3.3.

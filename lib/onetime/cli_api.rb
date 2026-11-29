@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "cgi"
 require "ipaddr"
 require "json"
 require "net/http"
@@ -54,10 +53,12 @@ module Onetime
     end
 
     def reveal(key:, passphrase: nil)
-      body = {}
+      # Static-path alias: the capability stays in the JSON body, never in a
+      # URL a CDN or proxy could log (T-150). The legacy key-in-path route
+      # remains mounted for older clients.
+      body = { key: key }
       body[:passphrase] = passphrase unless passphrase.to_s.empty?
-      path = "/api/v3/guest/secret/#{CGI.escape(key)}/reveal"
-      payload = request(Net::HTTP::Post, path, body)
+      payload = request(Net::HTTP::Post, "/api/v3/guest/secret/reveal", body)
       payload["secret_value"]
     end
 

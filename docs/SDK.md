@@ -136,7 +136,8 @@ curl -fsS "$BASE_URL/api/v3/guest/secret/$KEY"
 #  "created_at":1762819200,"ttl":1800}}
 ```
 
-`POST …/reveal` is the **only consuming route**:
+`POST …/reveal` spends the secret, but it is **not** the only consuming route — the
+owner alias `POST /api/v3/secret/reveal` and the frozen v1 `GET` consume too (§3b):
 
 ```bash
 curl -fsS -X POST "$BASE_URL/api/v3/guest/secret/$KEY/reveal" \
@@ -153,6 +154,33 @@ the exact serialized record, and there is an 8-way race spec proving one `200` a
 `404`s. A preview never decrypts, so a rotated `SECRET` turns a reveal into an error without
 destroying the record. Do **not** use v1 `GET /api/v1/secret/:key` from automation: that
 frozen legacy route consumes.
+
+### 3b. CDN-log-safe body-key aliases
+
+The opaque key normally travels in the URL path, where a CDN can log it. The SPA instead
+uses static-path POST aliases that carry the key in the JSON **body**. All seven are
+additive — the path-based routes remain — and share the same validation, rate limits and
+responses:
+
+| Static POST | Body | Equivalent |
+| --- | --- | --- |
+| `POST /api/v3/guest/secret/preview` | `{"key":"..."}` | `GET /api/v3/guest/secret/:key` |
+| `POST /api/v3/guest/secret/reveal` | `{"key":"...","passphrase":"..."}` | `POST /api/v3/guest/secret/:key/reveal` |
+| `POST /api/v3/secret/reveal` | `{"key":"...","passphrase":"..."}` | `POST /api/v3/secret/:key/reveal` |
+| `POST /api/v3/secret/burn` | `{"key":"..."}` | `DELETE /api/v3/secret/:key` |
+| `POST /api/v3/requests/preview` | `{"key":"..."}` | `GET /api/v3/requests/:key` |
+| `POST /api/v3/requests/respond` | `{"key":"...","secret":"..."}` | `POST /api/v3/requests/:key/respond` |
+| `POST /api/v3/requests/reveal` | `{"key":"..."}` | `POST /api/v3/requests/:key/reveal` |
+
+Reveals still consume: `POST /api/v3/guest/secret/reveal` and `POST /api/v3/secret/reveal`
+spend the payload, as do their path-based equivalents and the frozen v1 `GET`. The two
+preview aliases never consume. The owner aliases (`/api/v3/secret/reveal`,
+`/api/v3/secret/burn`, `/api/v3/requests/reveal`) need the same session/same-origin proof
+as their path equivalents. Those cookie-authenticated routes require same-origin proof when a
+cookie is present (`API.md` §1); headerless API clients are unaffected. The guest reveal/preview
+aliases and the public request-preview alias do not read the session cookie and need no origin
+proof. Share links use hash fragments (`/#/secret/<key>`, `/#/request/<key>`), which browsers
+never send to the server.
 
 ## 4. Passphrase-protected secrets
 
@@ -381,8 +409,8 @@ is set) into one command. See `TESTING.md` for details.
 - Keep the instance `SECRET` out of source control; rotate with `bin/ots rotate-key`.
 - Treat backups as sensitive: they contain ciphertext plus passphrase hashes and session
   digests.
-- `GET` is safe for link previews; `POST …/reveal` spends the secret. v1 `GET` is the
-  documented exception.
+- `GET` is safe for link previews; `POST …/reveal` spends the secret. The owner reveal alias
+  and the frozen v1 `GET` consume too (§3b).
 - The passphrase is not a second key; server-side compromise is a real threat (D-012).
 
 ## 9. SDK implementer's checklist
@@ -392,7 +420,8 @@ A compatible client must:
 1. Create with `POST /api/v3/guest/conceal` and read `ttl_options` / `max_secret_bytes` /
    `max_file_bytes` from `/api/v3/config` instead of hard-coding them.
 2. Treat `GET /api/v3/guest/secret/:key` as a **non-consuming** preview, and spend the secret
-   only with `POST …/reveal`. Never use the frozen v1 `GET` from automation — it consumes.
+   with `POST …/reveal` or the owner alias (§3b). Never use the frozen v1 `GET` from
+   automation — it consumes.
 3. Send `Content-Type: application/json` on v3 bodies and preserve `credentials: same-origin`
    in browsers; cookie-authenticated mutations additionally need a same-origin `Origin` or
    `Sec-Fetch-Site` proof.

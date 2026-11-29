@@ -113,7 +113,7 @@ re-read against source and are reflected below. `@stageshow` coordination still:
 ## 6. GO / NO-GO
 
 **NO-GO for public launch.** Every *in-repo testable* requirement is **FIXED AND VERIFIED**
-with command output (307 backend specs, 35 frontend tests, 8 journeys, 0 a11y violations, clean
+with command output (342 backend specs, 41 frontend tests, 8 previously verified journeys, 0 a11y violations, clean
 build, compose, examples, migration and restore drill). The fresh-clone/CI gate is **BLOCKED**
 until the staged tree is committed/tagged; operator gates T-70/T-71/K-46 and human approvals are
 also open. No deploy, commit, push or production infrastructure change was made.

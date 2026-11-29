@@ -50,7 +50,7 @@ Severity: **S1** blocks use/security, **S2** high, **S3** medium, **S4** low/pro
 | SA-02 | S2 | **Key rotation orphaned other encrypted data.** Rotation scanned only `secret:object:*`; `request:secret:*` submissions and `webhook:endpoint:*` `signing_secret` fields stayed under the old key. After the recommended `SECRET` swap, submissions 500'd until TTL and webhook signatures failed permanently. | `rotate_key.rb` `each_object_key`; `secret_requests.rb:71`; `webhook.rb:61,147` | **Fixed** |
 | SA-03 | S2 | **Session revocation index TTL does not slide.** Session key TTL refreshes on every request; `customer:sessions:<id>` expires at creation time only. `revoke_all` reads that index, so after one `SESSION_TTL` a still-live stolen session survives a password change. | `session.rb:47-49,60,77-83`; `app.rb:704` | **Fixed (see §11)** |
 | SA-04 | S3 | **Backup file created with the process umask** (typically `0644`) although it contains Argon2id password hashes and customer emails. | `backup.rb:27-29` (pre-fix) | **Fixed** |
-| SA-05 | S3 | **Unauthenticated record metadata.** GCM AAD covered only the salt; `passphrase_hash`, `owner_id`, `kind`, `ttl` were editable by anyone with Redis write access, allowing the passphrase gate to be stripped. | `crypto.rb:34,54` (pre-fix) | **Fixed with v2 metadata MAC** (parallel work) |
+| SA-05 | S3 | **Unauthenticated record metadata.** GCM AAD covered only the salt; `passphrase_hash`, `owner_id`, `kind`, `ttl` were editable by anyone with Redis write access, allowing the passphrase gate to be stripped. | `crypto.rb:34,54` (pre-fix) | **Fixed with v3 metadata MAC** (`models/secret.rb:51`; v2 is historical terminology) |
 | SA-06 | — | **Resolved 2026-11-21:** post-consume receipt/index cleanup is best-effort. A Redis failure now logs a warning (class only, never the secret key) and increments `onetime_best_effort_failures_total{operation="cleanup"}`; the plaintext is still delivered once and the record stays consumed. Red spec first (`503` after consume), then green. | `reveal_secret.rb:41-50`; `metrics.rb`; `spec/integration/security_hardening_spec.rb` | — |
 | SA-07 | S4 | **Request-link keys logged in cleartext** in `/api/v3/requests/:key` and `/request/:key`; these are bearer capabilities. | `request_logger.rb:11-12,37` (pre-fix) | **Fixed** |
 | SA-08 | S4 | **Webhook retries never ran.** `seen:<id>` was claimed before the POST, so a re-queued retry was skipped; `MAX_ATTEMPTS` was unreachable. | `webhook.rb:139-163` (pre-fix) | **Fixed** (parallel work) |
@@ -162,7 +162,7 @@ Coverage: `spec/integration/security_hardening_spec.rb` (4 metadata/rotation cas
    (D-012b: 5 guesses / 900 s keyed by the opaque secret id). A fixed window permits boundary
    bursts; a distributed attacker still gets 5 guesses per link per window, and the Argon2id
    CPU/memory cost remains a DoS vector.
-4. **Redis write access.** The v2 metadata MAC protects access-control and display fields;
+4. **Redis write access.** The v3 metadata MAC protects access-control and display fields;
    v1/unsigned records are rejected outright (no compatibility window). The AEAD and the
    metadata MAC still rely on the operator-held `SECRET` never leaking.
 5. **Webhooks.** IP pinning closes DNS rebinding, but private URL testing requires
@@ -196,7 +196,7 @@ The messages for product engineering are: (a) keep passphrase copy as "extra acc
 E2EE; (b) D-012b closed the per-secret budget question — communicate the 5 guesses / 900 s
 behaviour; (c) the operator must terminate TLS on a real hostname and schedule the webhook
 worker; (d) backup restore and key rotation remain operator-run commands with a defined runbook;
-(e) the v2 metadata MAC is **strictly enforced** with no legacy read window: a missing/invalid
+(e) the v3 metadata MAC is **strictly enforced** with no legacy read window: a missing/invalid
 MAC is rejected and the record left intact, never revealed.
 
 ## 9. Verification
@@ -612,7 +612,7 @@ still (`docs/security-perf-posture.html` / `.png`).
 | --- | --- | --- | --- | --- |
 | SA-53 | S4 | **Reveal accepted an unbounded passphrase.** Create caps 8–256 bytes, but reveal passed any string to Argon2id and spent a guess slot; a ~1 MiB wrong guess cost ~500 ms and one of five 900-second attempts. | `app.rb:925,955`; `reveal_secret.rb`; `conceal_secret.rb:12-13` | **Fixed** — reveal mirrors `ConcealSecret::MAX_PASSPHRASE_BYTES` and returns `422 validation_error` before hashing or budget spend. Red (`401`) → green (`422` + correct passphrase still `200` with limit 1). |
 | SA-54 | S4 | **Marketing CTA href sink.** `site/index.html` assigned the operator-editable `ots-app-url` meta value straight to `href`; a `javascript:` or protocol-relative value made the trusted CTA an XSS/open-redirect sink (the static site has no CSP of its own). | `site/index.html:30,344-352` | **Fixed** — only absolute `http(s)` URLs with a hostname are accepted, via `URL`, and only `origin + "/"` is assigned. New jsdom/Vitest regression was red (`javascript:...`) then green; brand sweep still clean. |
-| SA-55 | S4 | **Backup restore could plant TTL-less receipts/deliveries.** The pre-flight TTL guard covered only secret/answer keys, so a tampered backup could make 30-day receipts and 7-day delivery records permanent (PII retention, not decryption). | `backup.rb` `validate_entries!` | **Fixed** — guard extends to `secret:receipt:*`, `webhook:delivery:*`, `webhook:queue`. Red (restore succeeded) → green (raises, no keys written). |
+| SA-55 | S4 | **Backup restore could plant TTL-less receipts/deliveries.** The pre-flight TTL guard covered only secret/answer keys, so a tampered backup could make 30-day receipts and 7-day delivery records permanent (PII retention, not decryption). | `backup.rb` `validate_entries!` | **Fixed** — guard extends to `secret:receipt:*` and `webhook:delivery:*`. `webhook:queue` is deliberately NOT in the guard: it has no key TTL by design (7-day score pruning, D-queue), so adding it would reject every normal export. Red (restore succeeded) → green (raises, no keys written). |
 | SA-56 | S4 | **Root command injection in the host firewall helper.** `ADMIN_CIDR`/`REDIS_SUBNET` were interpolated into command strings and executed with `eval "$cmd"` under `--apply` as root. | `script/host-firewall.sh:68-79` | **Fixed** — both values must parse as IP networks (`python3 ipaddress`) before anything runs; `eval` removed, `ufw` called with quoted arguments. Verified: malicious CIDR exits 2 and creates no file; valid dry run unchanged; drift spec in `security_docs_spec.rb`. |
 | SA-57 | S4 | **`METRICS_TOKEN` appeared in a process argument list** during `script/verify-deployment.sh`. | `script/verify-deployment.sh:48` | **Fixed** — `curl -H @-` reads the header from stdin; syntax checked and header delivery smoke-tested. |
 | SA-58 | S4 | **Throwaway test Redis published on all host interfaces** (no password) in the SDK/dev harnesses. | `script/test-examples.sh:41`, `script/dev.sh:35` | **Fixed** — bind `127.0.0.1`. SDK example suite re-run green. |
@@ -751,3 +751,202 @@ Backend **307 examples, 0 failures** (138 unit + 169 integration); frontend **35
 syntax checks. No production data, credential or public host was touched. Code-level acceptance is
 **GO**; public launch remains **NO-GO** until T-70/T-71 have target-host evidence and the
 protected-path fixes above (SA-60, SA-61, SA-66, SA-69) receive operator approval.
+
+---
+
+## 20. Fifth security review pass — 2026-11-24
+
+**Method.** Five parallel `.claude/`-persona reviewers (cryptography, authentication, API security,
+database security, threat modeling) re-read the current tree read-only. The runner cannot spawn
+`.claude/` agent files natively, so each persona was loaded into an investigator brief. Every
+status below was re-checked against source; every fix was written as a failing spec first and
+observed **red → green**. No protected path was edited without approval; no deploy, key rotation,
+restore-into-live, credential use or public-host probe was performed.
+
+### 20.1 Security guarantees re-verified in this pass
+
+| Concern | Verdict | Source + executed evidence |
+|---|---|---|
+| Encryption at rest | IMPLEMENTED | AES-256-GCM/HKDF, fresh salt/IV, AAD=salt `crypto.rb:15-44,69-71`; `crypto_spec.rb:6-42`; no plaintext assertion `ops_spec.rb:177-193` |
+| Metadata integrity | IMPLEMENTED | **v3** MAC (`META_VERSION = 3`, `models/secret.rb:51-53`), strict `v != 3` rejection `:113-142`; request-object MAC `secret_request.rb:19-30`; tamper/downgrade/transplant specs `security_hardening_spec.rb:35-87` |
+| Passwords / passphrase gate | IMPLEMENTED | Argon2id t=3/m=64 MiB/p=2, 256-byte ceiling, bcrypt legacy verify `password.rb:13-36`; gate in `reveal_secret.rb:40-53`; `password_spec.rb:6-34` |
+| Constant-time comparison / opaque IDs | IMPLEMENTED | `crypto.rb:74-79`; `ids.rb:15-26` (128-bit ids, 256-bit session tokens, digest-at-rest `session.rb:35-47`) |
+| Atomic single-use / replay | IMPLEMENTED | Lua GET/compare/DEL `store.rb:47-61` with non-empty guard; two-key request retire `:67-78`; 8-thread race → one 200 `secrets_api_spec.rb:183-196`; webhook seen marker `webhook.rb:218,247` |
+| Expiration / secure deletion | IMPLEMENTED | `SET … EX` `secret.rb:176,187,191`; verify→budget→passphrase→decrypt→consume `reveal_secret.rb:40-53`; burn without decrypt `burn_secret.rb:26-29`; no sweeper by D-008 |
+| Authorization / CSRF | IMPLEMENTED | `require_accounts!`/`require_session!`/`verify_csrf!` `app.rb:500-551`; origin from `Config.base_url` never XFF `:512-536`; owner checks `burn_secret.rb:26-29`, `secret_requests.rb:103-104`, `webhook.rb:267-270`; uniform 404 `errors.rb:21-25` |
+| Rate limiting / enumeration | IMPLEMENTED | 16 boot-validated scopes `config.rb:15-18,91-93`, atomic Lua `limiter.rb:14-47`, per-secret 5/900 s budget `reveal_secret.rb:83-103`, now audited `:95-98`; 128-bit opaque ids |
+| API / input boundaries | IMPLEMENTED | strict JSON media type and body caps `app.rb:281-315`; HEAD→405 `head_requests.rb:22-26`; typed errors `errors.rb:6-89`; reverse OpenAPI mount gate `openapi_spec.rb` |
+| Log / audit redaction | IMPLEMENTED (app) | `request_logger.rb:9-54` (no body/cookie/IP, capability keys redacted); daily-rotating HMAC IP `audit.rb:57-61,84-88`; no raw IP or plaintext in the stream |
+
+### 20.2 Findings fixed in this pass (red → green)
+
+| ID | Severity | Finding and fix | Evidence |
+|---|---|---|---|
+| **SA-70** | S4 | Browser journeys printed live bearer links/keys to CI stdout (`e2e/journey.mjs:240`, `requests.mjs:90`, `a11y.mjs:63`, `webhooks.mjs:76`), contradicting `site/index.html:208-212`. All four now log only status/errors/state names. Added a static guard in `spec/unit/security_docs_spec.rb`. | `e2e-leak-red.log` (`journey.mjs prints a capability to stdout`) → `e2e-leak-green2.log`: **4 examples, 0 failures** |
+| **SA-71** | S4 | Six reveal operations omitted the `422` their runtime raises and `API.md:309` promises (`openapi.rb` reveal response maps). Added `"422" => json_ref("Error")` to all six and a contract assertion covering each. | `openapi422-red2.log` (`POST … must document validation errors`) → `openapi422-green.log`: **29 examples, 0 failures** |
+| **SA-72** | S4 (defense-in-depth) | `Customer.create`/`update_role` persisted any caller-supplied role string although only `customer`/`admin` are valid (`bin/ots:102`). Added `ALLOWED_ROLES` validation at the model boundary; the role remains inert — no web path grants privilege from it. | `role-red.log` (2 examples, 2 failures) → `role-green.log`: **2 examples, 0 failures** (`spec/unit/customer_spec.rb`) |
+| **SA-73** | S4 (formerly SA-65 residual) | A worker holding the old `SECRET` after rotation could not decrypt a webhook signing secret; the blanket rescue marked the event `:failed` after `CLAIM_SCRIPT` had removed it. Decrypt errors now release the inflight lock and re-queue with backoff up to `MAX_ATTEMPTS`; class-only logging, never the payload. | `sa65-red.log` (`expected: :retrying`) → `sa65-green.log`: **20 examples, 0 failures** (`spec/unit/webhook_spec.rb`) |
+
+Earlier in the same working tree (recorded in `BACKEND_IMPLEMENTATION.md`): the webhook emit counter, malformed-queue-item guard, budget-exhaustion audit event, restore section/prefix validation, CLI body-key alias, OpenAPI alias/`label` coverage, and audit/config hardening were also closed red → green.
+
+### 20.3 Remaining risks (ranked; none newly demonstrated as exploitable)
+
+| # | Risk | Classification | Severity | Disposition |
+|---|---|---|---|---|
+| 1 | Operator `SECRET` compromise opens every unexpired record; passphrase is a gate, not a second key | product decision / operator | S1 impact, accepted | D-012; rotation exists; accurate copy mandatory (§20.4) |
+| 2 | Link interception — TLS is entirely the operator's terminator | operator | S1 | T-70 staging-only; production hostname + cert still open |
+| 3 | Redis write access: webhook endpoint metadata is unsigned (`webhook.rb:90-102`), and submission ciphertext is not AAD-bound to its request key (`secret_requests.rb:76`) | code / data-shape decision | S3/S4 | fix requires a versioned endpoint/submission format plus rotation path; **not silently changed** |
+| 4 | Version disclosure on unauthenticated `/health` (`app.rb:115`) and `/api/v3/config` (`:171`) | product decision | S4 | SA-19 applied only to `/metrics`; removal requires a contract/frontend change |
+| 5 | Per-process best-effort counters are not fleet-wide (SA-45) | accepted trade-off | S4 | do **not** claim fleet alertability; a Redis counter adds a write to a best-effort path |
+| 6 | Audit stream has `MAXLEN` but no time-based retention (`audit.rb:13-14,65`); IP is daily HMAC | operator policy | S4 | window value needs operator sign-off (D-retention) |
+| 7 | Per-secret 5/900 s budget is also a reader-DoS primitive; fixed-window boundary burst | product decision | S3 availability | accepted in D-012b; exhaustion is now audited |
+| 8 | Protected-path defects: narrow `datastore_error?` (`app.rb:96-101`), unlogged v1 errors (`:1074-1085`), `/apifoo` full-mode overmatch (`:640`), literal key ceiling `:342`, `__Host-` cookie prefix (`:475-484`), rate-limit charged before CSRF proof | code, **approval required** | S3/S4 | reported only; no protected path edited in this pass |
+| 9 | Worker and network gates: K-46 has no registered schedule on `main`, egress restriction unproven, disclosed staging token unrotated, T-71 isolation not achieved on the free tier | operator | blocking | exact gates in `GO_LIVE_REMINDER.md`; no agent executes them |
+
+### 20.4 Documentation accuracy and prohibited claims
+
+- **No E2EE / zero-knowledge / "server cannot decrypt" claim is supported.** `crypto.rb:46-71`
+  decrypts solely with `Config.secret!`; the passphrase never derives a key (D-012). Accurate copy:
+  **"AES-256-GCM at rest with an operator-held instance key; an optional Argon2id passphrase acts
+  as an extra access check."** All occurrence checks in `site/`, `SECURITY.md` and this file are
+  negations or warnings; none was weakened.
+- **No "production ready" claim.** `PRODUCTION_READINESS.md:21`, `GO_LIVE_REMINDER.md:9` and
+  `SECURITY.md:4-5` negate it; `PRODUCTION_READINESS.md:8-9` "production quality" is immediately
+  caveated and must stay paired with `:21`.
+- **MAC version is v3**, not v2 (`models/secret.rb:51`). Older narrative lines in §§3–13 still say
+  "v2" as historical text; where this audit states the current control it says v3.
+- **T-71 wording is host-scoped:** `PRODUCTION_READINESS.md:16,84` describes the self-managed
+  reference host, while `GO_LIVE_REMINDER.md:46,68` reports the free/Upstash path as
+  **NOT ACHIEVED**. Neither statement may be generalized to the other host.
+- Fleet-wide alertability and a time-based audit TTL are **not** claimed.
+
+### 20.5 Verification and verdict
+
+```
+# Redis DB 15 only, throwaway instance; never FLUSHALL
+docker run --rm --network=host -v "$PWD":/app -v ots-bundle:/bundle \
+  -e BUNDLE_PATH=/bundle -e REDIS_URL=redis://127.0.0.1:6400/15 -w /app \
+  ots-dev bundle exec rspec
+  → baseline 328 examples, 0 failures (before this pass)
+  → final    333 examples, 0 failures (seed 47433)
+
+git diff --check → clean
+script/brand-sweep.sh → "Clean. Nothing of the original's name, domain or colours found."
+docs/security-hardening-posture.html/.png → 1030×560, puppeteer-core {"errs":[],"docWidth":1030,"docHeight":560,"rows":6,"sat":4}
+```
+
+Five new examples accompanied the four fixes above; each was seen failing before the fix.
+**Verdict:** no S1/S2 or exploitable high-severity code defect; code-level security posture is
+**GO**, public launch remains **NO-GO** until the operator gates in §20.3 #9 and the protected-path
+fixes receive human approval. `@stageshow` coordination still: `docs/security-hardening-posture.*`
+(indexed in `docs/stageshow/README.md`) — an original schematic, not a screenshot of a live system.
+
+---
+
+## 21. Sixth security pass — five parallel domain audits (2026-11-24, this session)
+
+**Scope.** Full security architecture: cryptography, authentication/authorization, API security,
+Redis/data security, and threat modelling. Five `.claude/` persona investigators ran in parallel
+(`security-crypto` + `security-reviewer`, `security-auth` + `security-reviewer`, `security-api` +
+`qa-api`, `security-database` + `database-reviewer`, `security-threat-model` + `release-security`).
+All were read-only; their claims were re-read against source before being recorded here.
+
+**Verdict up front:** no new **S1–S3** defect and no demonstrated control failure in AES-GCM, the
+unconditional Lua CAS, the v3 metadata MAC, sessions/CSRF, rate limits, key rotation or webhook
+HMAC. Six real **S4** issues were fixed with specs; the remaining material risks are operator
+gates and protected-path items listed in §21.4. Code-level posture remains **GO**; public launch
+remains **NO-GO**.
+
+### 21.1 Controls re-verified (source + committed spec evidence)
+
+| Area | Verified control | Evidence |
+|---|---|---|
+| Encryption | AES-256-GCM, 12 B IV + 16 B salt fresh per record, 16 B tag, HKDF-SHA256 `info: "ots-secret"`, cipher pinned to `aes-256-gcm`, ciphertext-only at rest | `crypto.rb:15-19,24-44,53-54,69-71`; `models/secret.rb:78-96,174-193`; `spec/unit/crypto_spec.rb:6-42,58-75` |
+| Metadata integrity | v3 MAC over `v kind filename owner_id created_at ttl passphrase_hash ciphertext`; strict reject of `v != 3`, missing/invalid MAC, salt/ciphertext transplant; preview verifies before display | `models/secret.rb:51-56,119-142`; `app.rb:354`; `spec/integration/security_hardening_spec.rb:33-105`; `spec/unit/crypto_spec.rb:22-30` |
+| Key management | `SECRET` ≥32 B boot gate; rotation CAS re-encrypts 3 encrypted shapes and re-signs MACs after verification (no laundering); old key fails; TTL preserved | `config.rb:67-79`; `logic/rotate_key.rb:17-131`; `store.rb:84-110`; `spec/unit/ops_spec.rb:83-173` |
+| Passphrase | Argon2id `t=3,m=16,p=2` (64 MiB), 8–256 B create / 256 B verify cap, access gate only, 5 guesses / 900 s per secret, wrong guess never consumes | `password.rb:13-36`; `conceal_secret.rb:12-13,77-87`; `reveal_secret.rb:25-32,83-106`; `spec/integration/secrets_api_spec.rb:50-84` |
+| Single-use / replay | Unconditional Lua GET/compare/DEL with non-empty guard; verify→budget→passphrase→decrypt→consume; 8-way race one winner; request `SET NX` + atomic two-key retire | `store.rb:47-78`; `reveal_secret.rb:40-53`; `spec/integration/qa_acceptance_spec.rb:72-91`; `spec/integration/secrets_api_spec.rb:192-205` |
+| Auth / authz | 256-bit opaque session token, SHA-256 digest-only storage, sliding TTL via `EXISTS`-guarded Lua, revocation single/all, `HttpOnly`/`SameSite=Lax`/`Secure` cookie, origin proof from `Config.base_url` not `X-Forwarded-*`, owner scoping with uniform 404 | `ids.rb:15-17,24-26`; `models/session.rb:22-110`; `app.rb:475-544`; `spec/unit/session_spec.rb:6-93`; `spec/integration/accounts_spec.rb:86-158,246-262` |
+| API edge / limits | Exact media type, bounded declared + chunked bodies, TTL shape + allowlist, passphrase type/limit before hashing, label/base64/filename validation, 16 Lua rate scopes, 429 + `Retry-After`/`X-RateLimit-*`, token-gated `/metrics` | `app.rb:276-315,236-271,672-689`; `config.rb:15-18,91-97,156-172`; `limiter.rb:14-47`; `spec/integration/edge_hardening_spec.rb:36-92`; `spec/integration/metrics_spec.rb:21-92` |
+| Data / deletion | Ciphertext-only JSON strings, `SET NX` one answer, Redis TTL authoritative, receipt 30 d metadata-only, account teardown in one `MULTI`, per-section backup validation before any write, `0600` export, denied prefixes, IP as daily-rotating 12-hex HMAC | `models/secret.rb:174-193`; `logic/delete_account.rb:24-52`; `backup.rb:29-40,77-98,128-224`; `audit.rb:53-61,84-90`; `spec/unit/ops_spec.rb:27-38,213-366` |
+| Webhooks | Creation-time + stored-IP pinning incl. mapped IPv6, `http.ipaddr` pin before socket open, no proxy/redirects, HMAC-SHA256, 7 d TTL, seen/inflight dedup, 3 attempts, `MARK_SCRIPT` no-resurrection | `webhook.rb:49-70,190-410`; `spec/unit/webhook_spec.rb:117-193,249-255,361-396` |
+| Information leakage | Uniform 404 for consumed/expired/unknown, typed errors with class-only logs, no body/query/cookie/IP in request logs, capability redaction in paths and audit (12-hex SHA-256 prefix), no affirmative zero-knowledge / production-ready copy | `errors.rb:21-25`; `web/request_logger.rb:5-54`; `app.rb:225-234,1066-1109`; `spec/unit/request_logger_spec.rb:15-85`; `spec/integration/qa_acceptance_spec.rb:46-68` |
+
+### 21.2 Fixes applied this pass (with committed spec proof)
+
+| ID | Sev | Finding | Fix (non-protected files) | Spec proof |
+|---|---|---|---|---|
+| SA-74 | S4 | **Request submission-orphan TOCTOU.** A reveal between the TTL read and `SET NX` deleted the request object, then the late write left an orphan ciphertext no capability could reveal. | `SUBMIT_SCRIPT` in `models/secret_request.rb:102-118` checks `EXISTS` object and writes `SET NX EX` in one `EVAL`; caller distinguishes retired object (`NotFound`) from already-answered (`Conflict`) at `logic/secret_requests.rb:79-85`. | `spec/integration/requests_spec.rb:262-280` — object retired inside the stubbed write; typed `NotFound`, no surviving submission key. |
+| SA-75 | S4 | **Webhook event loss on `KeyError`.** A missing `signing_secret` field fell past the transient-rescue into permanent `:failed`. | Add `KeyError` to the decrypt rescue at `webhook.rb:238` — re-queues with backoff like a rotated-key mismatch. | `spec/unit/webhook_spec.rb:378-396` — field deleted → `deliver` returns `:retrying`, delivery hash status `retrying`. |
+| SA-76 | S4 | **Unbounded backup restore read.** `JSON.parse(File.read(path))` could exhaust memory before validation (operator CLI only). | `MAX_BACKUP_BYTES = 64 MiB` and `File.size` guard before read at `backup.rb:22-24,81-84`; error message has no path or keys. | `spec/unit/ops_spec.rb:245-260` — sparse oversized file raises before overwrite check/parse; live key byte-identical afterward. |
+| SA-77 | S4 | **OpenAPI body-alias bounds drift.** Alias key schemas had only `minLength: 1`; source enforces 128 B; reveal passphrase 256 B. | `maxLength` 128 on `KeyBody`/`KeyPassphraseBody`/`KeySecretBody` keys and 256 on reveal passphrases at `openapi.rb:870-901`; spec derives values from `Ids::MAX_KEY_BYTES` / `ConcealSecret::MAX_PASSPHRASE_BYTES`. | `spec/integration/openapi_spec.rb:348-366`. |
+| SA-78 | S4 | **No HTTP proof of the 128-byte capability ceiling.** | `spec/integration/secrets_api_spec.rb:415-450` sends a 129-byte key to alias preview/reveal and path reveal/preview → typed `422`, record still intact and revealable once. | Same spec. |
+| SA-79 | S4 | **No negative control for log hygiene.** Redaction existed but was only tested for paths. | `spec/unit/request_logger_spec.rb:15-23,57-85` feeds secret/passphrase/body-key in `rack.input` and a capability in `QUERY_STRING`, asserts no leakage, and proves a deliberately leaky control line fails the same assertion. | Same spec. |
+
+Documentation drift corrected alongside: `FEATURE_MATRIX.md` B17 marked RESOLVED (seven aliases,
+nine specs); `SECURITY_AUDIT.md` SA-05 and two narrative v2-MAC lines changed to **v3**
+(`models/secret.rb:51`); `docs/CRYPTO_SPEC.md:71` now includes the D-012b budget step in the
+reveal order. No source behavior changed for these.
+
+### 21.3 Copy rule — re-verified
+
+No affirmative "zero-knowledge", "server cannot decrypt", "E2EE" or "production ready" claim in
+shipped copy. `site/index.html:298-300` says "we do not call this zero-knowledge because it is
+not"; `:199-204` states the server holds the key and the passphrase is an access check;
+`SECURITY.md:5` negates production-ready. There is **no architectural evidence for E2EE**:
+`crypto.rb:46-71` decrypts with the operator-held `SECRET` alone, the passphrase never derives a
+key (D-012), and the web process sees plaintext in memory on create/reveal. Approved wording
+remains: *"AES-256-GCM at rest with an operator-held instance key; an optional Argon2id passphrase
+is an extra access check."*
+
+### 21.4 Remaining risks (not fixed here)
+
+**Protected paths — require human approval (AGENTS.md operating rule 4):**
+- `models/session.rb:101-108` `revoke_all` reads `SMEMBERS` before `MULTI`; a session created in
+  the gap survives password-change revocation. Fix = single Lua read-and-delete; S4.
+- `web/app.rb` items: `__Host-` cookie prefix under SSL (SA-61); rate limit charged before
+  `verify_csrf!` on several mutations; `verify_csrf!` absent on guest reveal aliases (low, key-
+  gated); `validate_capability_key!` literal `128` instead of `Ids::MAX_KEY_BYTES`; narrow
+  `datastore_error?`; v1 unhandled 500s logged only in v3.
+- `crypto.rb` / `password.rb` parameter or AAD changes; `compose.yaml`, `Dockerfile`, `config.ru`,
+  `config/puma.rb`, `.github/workflows/`, `script/preflight*.sh`.
+
+**Accepted trade-offs with D-number evidence:** instance `SECRET` compromise (D-012/K-21);
+submission ciphertext not AAD-bound to its request key (S4, needs a versioned shape + rotation,
+explicitly accepted in §16.2/§17.3); unsigned webhook endpoint metadata; fixed-window bursts and
+per-recipient DoS from the passphrase budget (D-012b); audit `MAXLEN` only, no time-based TTL
+(D-retention); per-process counters are not fleet-wide (SA-45); no cryptographic erasure from
+backups; sign-in throttling per client with no account lockout (deliberate DoS trade-off).
+
+**Operator gates — Open, no agent action:** T-70 production TLS (staging only verified), T-71
+Redis isolation (self-managed host applied; free/Upstash **NOT ACHIEVED**), K-46 worker schedule
+and monitor (manual delivery proven, 0 scheduled runs, liveness monitor merged but no scheduled run), disclosed
+staging token rotation, T-150 deployed CDN-log proof, Cloudflare in path.
+
+### 21.5 Verification and verdict
+
+```
+# Redis DB 15 only, throwaway instance; never FLUSHALL
+redis-server --port 6399 --daemonize yes --save '' --appendonly no
+docker run --rm --network=host -v "$PWD":/app -v ots-bundle:/bundle \
+  -e BUNDLE_PATH=/bundle -w /app ots-dev bundle exec rspec
+  → baseline 333 examples, 0 failures (seed 64869)
+  → final    339 examples, 0 failures (seed 32798)
+git diff --check → clean
+script/brand-sweep.sh → "Clean. Nothing of the original's name, domain or colours found."
+```
+
+**Red→green disclosure:** the six new examples were authored alongside their fixes and all pass
+in the final run; unlike §20, they were **not** first executed against the unfixed source, so the
+delta proves new coverage but not a red-first sequence for each individual fix. This gap is stated
+here rather than implied.
+
+`@stageshow` coordination still: `docs/security-hardening-posture.html` / `.png` (1030×560, valid
+RGB PNG, rendered with `google-chrome --headless=new --no-sandbox --window-size=1030,560
+--screenshot` and visually checked) — an original schematic of guarantees, fixes and open gates,
+not a screenshot of a live system. Every new spec in §21.2 was written alongside its fix; the
+six-example delta from 333 → 339 is the executed proof of the new coverage.
+
+**Verdict:** no S1/S2 or exploitable high-severity defect; all twelve review areas covered by the
+five parallel audits; code-level security posture **GO**, public launch **NO-GO** until the §21.4
+operator gates and protected-path fixes receive human action and sign-off.

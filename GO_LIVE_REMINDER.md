@@ -9,7 +9,7 @@ configured. Until the operator items produce recorded evidence, call the service
 **production-packaged, go-live pending** or **free-tier beta** — never "production ready".
 Do not claim zero-knowledge (D-012): the passphrase is an access gate, not a second key.
 
-Local evidence: **307 backend examples, 0 failures** (single clean run), 35 Vitest tests, eight browser
+Local evidence: **342 backend examples, 0 failures** (single clean run), 41 Vitest tests, eight browser
 journeys, clean typecheck/build, brand sweep, dependency audits, isolated restore drill, and the
 TLS rehearsal. All are **code-level** facts; none closes an operator item.
 
@@ -92,10 +92,11 @@ security-reviewer + quality-database) ran in parallel. Exact commands and output
       Render + GitHub secrets, redeploy, re-verify `/health`. Self-managed path: still apply
       `DEPLOYMENT.md §4.0` on each host. (§ T-71 below)
 - [ ] **H3 — Schedule and monitor the webhook worker (K-46).** Staging proved only the manual
-      signed-delivery path. Required: make a **cron run actually fire**, add required reviewers to
-      the `staging` environment, implement missing-run detection (the current check is prose only),
-      widen queue alerting to lag/success/`unknown`, and restrict worker egress to 443 with
-      `169.254.0.0/16` blocked. A single successful local delivery is **not** proof. (§ K-46 below)
+      signed-delivery path. Required: make a **cron run actually fire**, **merge the implemented
+      `worker-liveness` job to `main` and verify a scheduled/live run** (it is not on `main`, so its
+      check is unregistered), widen queue alerting to lag/success/`unknown`, and restrict worker
+      egress to 443 with `169.254.0.0/16` blocked. The `staging` environment now has 1 required
+      reviewer. A single successful local delivery is **not** proof. (§ K-46 below)
 - [ ] **H4 — Deploy/promote yourself.** Agents never push, deploy, or auto-merge.
 - [ ] **H5 — Approve protected-path edits.** See the review table below.
 - [ ] **H6 — Run destructive drills on a copy yourself.** The isolated restore drill passed but is
@@ -165,13 +166,16 @@ no secret in argv). Full cron/systemd units, egress firewall and verification st
 
 On the **free-tier path**, the applied workflow is `.github/workflows/ops-free-tier.yml` with
 `environment: staging` and four secrets. Stage 18 found it **active on the default branch** and
-proved a manual signed delivery, but also found **zero scheduled runs**, **no required reviewers**
-on the environment, **no missing-run detection**, a failure-only queue alert that has never fired,
-and **no egress restriction**. Fix all five before treating K-46 as closed. GitHub schedules can
-be delayed or dropped and public repos disable them after 60 days of inactivity, so monitor
-*missing* runs; keep `workflow_dispatch` for manual proofs. Operator action: add reviewers, make a
-cron run fire, implement external last-success checks, widen alerting, restrict egress, and prove
-a signed delivery again. Production scheduling is not authorized.
+proved a manual signed delivery, but also found **zero scheduled runs**, a failure-only queue alert
+that has never fired, and **no egress restriction**. The `staging` environment now has 1 required
+reviewer, and a `worker-liveness` check is present on `main` (`ba659a9`, verified 2026-11-29) and
+was manually exercised, but no scheduled missing-run alert has fired and its check reads the newest
+success of **any** event — a manual dispatch can mask a dead cron. Fix the remaining gaps before
+treating K-46 as closed. GitHub schedules can be delayed or dropped and public repos disable them
+after 60 days of inactivity, so monitor *missing* runs; keep `workflow_dispatch` for manual proofs.
+Operator action: correct the liveness check to query `event=schedule`, verify a scheduled run, make
+a cron run fire, widen alerting, restrict
+egress, and prove a signed delivery again. Production scheduling is not authorized.
 
 ## Zero-budget approval actions (staging executed; production pending)
 
@@ -213,5 +217,5 @@ T-71 and re-run the full preflight.
 metrics hiding and restore tooling verified within scope; Redis isolation not achieved; webhook
 scheduling and monitoring absent; CDN in path; staging token disclosed. T-70 needs a production
 hostname, T-71 needs provider risk acceptance and token rotation, and K-46 needs a real schedule
-plus missing-run detection. Human gates remain unsigned. Only production-host evidence can change
-this verdict — and none of it was fabricated here.
+plus the merged and verified missing-run monitor. Human gates remain unsigned. Only production-host
+evidence can change this verdict — and none of it was fabricated here.

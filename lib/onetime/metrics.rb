@@ -13,7 +13,7 @@ module Onetime
 
     # Best-effort edge effects that must never break a request, but must not
     # fail silently either. Bounded labels; never interpolate a key or path.
-    BEST_EFFORT_OPERATIONS = %w[cleanup audit].freeze
+    BEST_EFFORT_OPERATIONS = %w[cleanup audit webhook].freeze
 
     class << self
       def record(family:, status:, duration:)

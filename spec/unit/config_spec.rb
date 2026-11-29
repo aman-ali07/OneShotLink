@@ -71,6 +71,22 @@ RSpec.describe Onetime::Config do
     expect { validate("DEFAULT_TTL" => "120") }.to raise_error(described_class::Error, /DEFAULT_TTL/)
   end
 
+  it "rejects fractional TTLs before allowlist coercion" do
+    with_env(VALID.merge("TTL_OPTIONS" => "60,1800,3600")) do
+      expect { described_class.valid_ttl!(1800.9) }.to raise_error(Onetime::ValidationError, /integer/)
+      expect { described_class.valid_ttl!("1800.9") }.to raise_error(Onetime::ValidationError, /integer/)
+      expect(described_class.valid_ttl!(1800)).to eq(1800)
+      expect(described_class.valid_ttl!("1800")).to eq(1800)
+    end
+  end
+
+  it "parses digit-string TTLs as decimal, including leading zeros" do
+    with_env(VALID.merge("TTL_OPTIONS" => "10,1800")) do
+      expect(described_class.valid_ttl!("01800")).to eq(1800)
+      expect(described_class.valid_ttl!("010")).to eq(10)
+    end
+  end
+
   it "rejects empty TTL options and non-positive limits" do
     expect { validate("TTL_OPTIONS" => ",") }.to raise_error(described_class::Error, /TTL_OPTIONS/)
     expect { validate("RATE_LIMIT_CONCEAL" => "0") }.to raise_error(described_class::Error, /RATE_LIMIT_CONCEAL/)

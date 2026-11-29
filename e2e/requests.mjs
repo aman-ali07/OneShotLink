@@ -87,7 +87,7 @@ try {
   assert.equal(storage, "{}", "localStorage should stay empty");
   assert.deepEqual(errors, [], `browser errors: ${errors.join(" | ")}`);
   // Never echo the submitted answer: CI logs must not contain secret material.
-  console.log(JSON.stringify({ ok: true, key, errors }, null, 2));
+  console.log(JSON.stringify({ ok: true, errors }, null, 2)); // stdout stays capability-free
 } finally {
   await browser.close();
 }

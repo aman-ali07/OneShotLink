@@ -237,7 +237,7 @@ try {
   assert(fileUi.includes("binary file"), "file size/type line missing");
   assert(errors.length === 0, `browser errors: ${errors.join(" | ")}`);
 
-  console.log(JSON.stringify({ ok: true, link, fileLink, wrongMessage, errors }, null, 2));
+  console.log(JSON.stringify({ ok: true, errors }, null, 2)); // stdout stays capability-free
 } finally {
   await browser.close();
   if (work) fs.rmSync(work, { recursive: true, force: true });

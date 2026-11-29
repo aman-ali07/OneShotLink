@@ -99,8 +99,22 @@ module Onetime
         end
       end
 
+      # A bare SET NX leaves a window: a reveal can consume-and-retire the
+      # object after the caller reads its TTL but before the answer is written,
+      # orphaning a ciphertext no capability can ever reveal. Existence check
+      # and write happen in one script so the retire cannot slip between them.
+      SUBMIT_SCRIPT = <<~LUA
+        if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
+        if redis.call('SET', KEYS[2], ARGV[1], 'NX', 'EX', ARGV[2]) then return 1 end
+        return 0
+      LUA
+
       def submit(key, raw, ttl:)
-        Store.redis.set(submission_key(key), raw, nx: true, ex: ttl)
+        Store.redis.eval(
+          SUBMIT_SCRIPT,
+          keys: [object_key(key), submission_key(key)],
+          argv: [raw, ttl.to_s]
+        ).to_i == 1
       end
 
       # Consume the submission and retire the bearer link in ONE atomic step.

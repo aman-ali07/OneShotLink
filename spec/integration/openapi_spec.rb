@@ -1,6 +1,36 @@
 # frozen_string_literal: true
 
 RSpec.describe "OpenAPI document" do
+  # The seven static-path POST aliases keep the opaque key in the JSON body so
+  # a CDN never logs it in a path. They are mounted in app.rb and must appear
+  # in the served document alongside their path-based twins.
+  let(:alias_paths) do
+    %w[
+      /api/v3/guest/secret/preview /api/v3/guest/secret/reveal
+      /api/v3/secret/reveal /api/v3/secret/burn
+      /api/v3/requests/preview /api/v3/requests/respond /api/v3/requests/reveal
+    ]
+  end
+
+  # Forward check (below) proves documented ⇒ mounted. This explicit list lets
+  # the reverse gate prove mounted ⇒ documented for the whole API surface.
+  let(:mounted_api_paths) do
+    %w[
+      /api/v3/health /api/v3/config /api/v3/openapi.json
+      /api/v3/signup /api/v3/signin /api/v3/signout /api/v3/account/me
+      /api/v3/account/receipts /api/v3/account/password /api/v3/account
+      /api/v3/requests /api/v3/requests/{key} /api/v3/requests/{key}/respond
+      /api/v3/requests/{key}/reveal
+      /api/v3/requests/preview /api/v3/requests/respond /api/v3/requests/reveal
+      /api/v3/webhooks /api/v3/webhooks/{id} /api/v3/webhooks/{id}/deliveries
+      /api/v3/secret/conceal /api/v3/secret/{key} /api/v3/secret/{key}/reveal
+      /api/v3/secret/reveal /api/v3/secret/burn
+      /api/v3/guest/conceal /api/v3/guest/secret/{key} /api/v3/guest/secret/{key}/reveal
+      /api/v3/guest/secret/preview /api/v3/guest/secret/reveal
+      /api/v1/share /api/v1/secret/{key}
+    ]
+  end
+
   def doc
     get "/api/v3/openapi.json"
     expect(last_response.status).to eq(200)
@@ -61,7 +91,10 @@ RSpec.describe "OpenAPI document" do
       /api/v3/requests/{key}/reveal
       /api/v3/webhooks /api/v3/webhooks/{id} /api/v3/webhooks/{id}/deliveries
       /api/v3/secret/conceal /api/v3/secret/{key} /api/v3/secret/{key}/reveal
+      /api/v3/secret/reveal /api/v3/secret/burn
       /api/v3/guest/conceal /api/v3/guest/secret/{key} /api/v3/guest/secret/{key}/reveal
+      /api/v3/guest/secret/preview /api/v3/guest/secret/reveal
+      /api/v3/requests/preview /api/v3/requests/respond /api/v3/requests/reveal
       /api/v1/share /api/v1/secret/{key}
     ].each { |path| expect(paths).to include(path), path }
   end
@@ -108,6 +141,30 @@ RSpec.describe "OpenAPI document" do
     bogus["paths"]["/api/v3/not-a-real-route"] = { "get" => { "summary" => "bogus" } }
 
     expect { assert_mounted(bogus) }.to raise_error(RSpec::Expectations::ExpectationNotMetError, /not mounted/)
+  end
+
+  # Reverse of assert_mounted: every path mounted under /api must be documented.
+  # A curated list (not a "not 404" probe) keeps legitimate domain 404s and
+  # /metrics-when-disabled from being mistaken for drift.
+  def assert_documented(paths, document)
+    paths.each do |path|
+      expect(document["paths"]).to include(path), "#{path} is mounted but not documented"
+    end
+  end
+
+  it "documents every mounted API path, including the body-key aliases" do
+    assert_documented(mounted_api_paths, doc)
+  end
+
+  it "catches a mounted API path missing from the document (negative control)" do
+    document = doc
+    # Inject drift: the burn alias is mounted (it is in the list), then remove
+    # it from the served document so it becomes mounted-but-undocumented.
+    expect(mounted_api_paths).to include("/api/v3/secret/burn")
+    document["paths"].delete("/api/v3/secret/burn")
+
+    expect { assert_documented(mounted_api_paths, document) }
+      .to raise_error(RSpec::Expectations::ExpectationNotMetError, /mounted but not documented/)
   end
 
   it "documents the degraded health body, not the v3 error envelope" do
@@ -185,6 +242,37 @@ RSpec.describe "OpenAPI document" do
     end
   end
 
+  it "documents 422 on every operation that validates an opaque key" do
+    key_ops = [
+      ["/api/v3/requests/{key}", "get"],
+      ["/api/v3/requests/preview", "post"],
+      ["/api/v3/requests/{key}/reveal", "post"],
+      ["/api/v3/requests/reveal", "post"],
+      ["/api/v3/guest/secret/{key}", "get"],
+      ["/api/v3/guest/secret/preview", "post"],
+      ["/api/v3/guest/secret/{key}/reveal", "post"],
+      ["/api/v3/guest/secret/reveal", "post"],
+      ["/api/v3/secret/{key}", "get"],
+      ["/api/v3/secret/{key}", "delete"],
+      ["/api/v3/secret/{key}/reveal", "post"],
+      ["/api/v3/secret/reveal", "post"],
+      ["/api/v3/secret/burn", "post"],
+      ["/api/v1/secret/{key}", "get"],
+      ["/api/v1/secret/{key}", "post"]
+    ]
+    key_ops.each do |path, verb|
+      responses = doc.dig("paths", path, verb, "responses")
+      expect(responses).to have_key("422"), "#{verb.upcase} #{path} must document validation errors"
+    end
+  end
+
+  it "documents 403 on both request-respond routes when a cookie is present" do
+    [["/api/v3/requests/{key}/respond", "post"], ["/api/v3/requests/respond", "post"]].each do |path, verb|
+      responses = doc.dig("paths", path, verb, "responses")
+      expect(responses).to have_key("403"), "#{verb.upcase} #{path} must document origin rejection"
+    end
+  end
+
   it "maps every v1 error response to the legacy message envelope" do
     document = doc
     { "/api/v1/share" => %w[post], "/api/v1/secret/{key}" => %w[get post] }.each do |path, verbs|
@@ -246,5 +334,56 @@ RSpec.describe "OpenAPI document" do
       verb = document["paths"][path].keys.first
       expect(document["paths"][path][verb]["security"]).to eq([{ "cookie" => [] }])
     end
+  end
+
+  it "documents a required key property in the body of every static-path alias" do
+    document = doc
+    alias_paths.each do |path|
+      ref = document.dig("paths", path, "post", "requestBody", "content", "application/json", "schema", "$ref")
+      expect(ref).to start_with("#/components/schemas/"), path
+      schema = document.dig("components", "schemas", ref.split("/").last)
+      expect(schema["properties"]).to have_key("key"), path
+      expect(schema["required"]).to include("key"), path
+    end
+  end
+
+  it "documents the optional passphrase and secret on the aliases that accept them" do
+    document = doc
+    passphrase_ref = document.dig("paths", "/api/v3/guest/secret/reveal", "post", "requestBody",
+                                  "content", "application/json", "schema", "$ref")
+    owner_ref = document.dig("paths", "/api/v3/secret/reveal", "post", "requestBody",
+                             "content", "application/json", "schema", "$ref")
+    secret_ref = document.dig("paths", "/api/v3/requests/respond", "post", "requestBody",
+                              "content", "application/json", "schema", "$ref")
+    expect(passphrase_ref).to eq(owner_ref)
+    schemas = document["components"]["schemas"]
+    expect(schemas.fetch(passphrase_ref.split("/").last).dig("properties")).to have_key("passphrase")
+    expect(schemas.fetch(secret_ref.split("/").last).dig("properties")).to have_key("secret")
+  end
+
+  it "derives body bounds from the source ceilings so documentation cannot drift" do
+    schemas = doc["components"]["schemas"]
+
+    # Derive the expected numbers from the constants the routes enforce, not
+    # literals: if a source ceiling changes, this gate fails until the document
+    # is updated with it.
+    max_key = Onetime::Ids::MAX_KEY_BYTES
+    %w[KeyBody KeyPassphraseBody KeySecretBody].each do |name|
+      key = schemas.dig(name, "properties", "key")
+      expect(key["maxLength"]).to eq(max_key), "#{name}.key must mirror Ids::MAX_KEY_BYTES"
+    end
+
+    max_passphrase = Onetime::Logic::ConcealSecret::MAX_PASSPHRASE_BYTES
+    %w[RevealRequest KeyPassphraseBody].each do |name|
+      passphrase = schemas.dig(name, "properties", "passphrase")
+      expect(passphrase["maxLength"]).to eq(max_passphrase),
+                                         "#{name}.passphrase must mirror ConcealSecret::MAX_PASSPHRASE_BYTES"
+    end
+  end
+
+  it "documents label in the reveal response metadata" do
+    metadata = doc.dig("components", "schemas", "RevealResponse", "properties", "metadata", "properties")
+    expect(metadata).to have_key("label")
+    expect(metadata["label"]).to eq({ "type" => "string" })
   end
 end

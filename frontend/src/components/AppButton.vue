@@ -31,7 +31,7 @@ const variantClass = computed(() => {
     :disabled="disabled || loading"
     :aria-busy="loading || undefined"
     :class="[
-      'inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-semibold transition',
+      'ots-transition inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-semibold',
       // A translucent disabled button made its label fail WCAG contrast
       // (#ffffff on a 50%-opacity accent). Keep the disabled state legible:
       // muted text on the border surface passes AA.

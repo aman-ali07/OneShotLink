@@ -16,8 +16,8 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--ots-accent);
-    outline-offset: 2px;
+    outline: var(--ots-focus-width) solid var(--ots-focus-color);
+    outline-offset: var(--ots-focus-offset);
   }
 
   /* Programmatically focused status headings are announcements, not controls.
@@ -104,6 +104,25 @@
 
   .ots-enter {
     animation: ots-enter var(--ots-motion-base) var(--ots-ease) both;
+  }
+
+  /* Standalone text links need the same hit area as buttons (WCAG 2.5.8). */
+  .ots-link {
+    @apply inline-flex min-h-11 items-center font-semibold text-accent hover:underline;
+  }
+
+  /* One motion knob for state changes on controls (respects reduced motion
+     through the global rule in tokens.css). */
+  .ots-transition {
+    transition-property: color, background-color, border-color, box-shadow;
+    transition-duration: var(--ots-motion-base);
+    transition-timing-function: var(--ots-ease);
+  }
+
+  /* Loading placeholders use the same quiet surface in both themes. */
+  .ots-skeleton {
+    background: color-mix(in srgb, var(--ots-border) 45%, var(--ots-surface));
+    border-radius: var(--ots-radius-md);
   }
 }
 

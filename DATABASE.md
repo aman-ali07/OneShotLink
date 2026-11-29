@@ -40,8 +40,8 @@ Redis 7+ (or Valkey 7+). Commands used (notably): `GET`, `SET ... EX/NX/KEEPTTL`
 | `organization:object:<id>` | hash | none | Organization record | Deferred (P2) |
 | `organization:<id>:members` | set | none | Member customer IDs + roles | Deferred (P2) |
 | `customdomain:<domain>` | hash | none | Domain → org mapping + verification state | Deferred (P2) |
-| `limiter:<client>:<scope>` | string (int) | window (60 s) | Rate-limit count for the window | Implemented (`lib/onetime/limiter.rb`) |
-| `limiter:<client>:<scope>:counter` | string (int) | window (60 s) | Raw request counter | Implemented (`lib/onetime/limiter.rb`) |
+| `limiter:<client>:<scope>` | string (int) | 60 s default; 900 s for `passphrase` | Rate-limit count for the window | Implemented (`lib/onetime/limiter.rb`) |
+| `limiter:<client>:<scope>:counter` | string (int) | 60 s default; 900 s for `passphrase` | Raw request counter | Implemented (`lib/onetime/limiter.rb`) |
 | `schema:version` | string (int) | none | Redis schema version for migrations | Implemented (T-66) — written by `ots migrate` |
 | `request:object:<key>` | string (JSON, `v=2`) | `ttl` | Inbound request metadata with an HMAC over `v owner_id label created_at ttl request_key` | Implemented (T-117, T-130); reveal verifies the MAC before trusting `owner_id` |
 | `request:secret:<key>` | string (JSON, Crypto envelope) | remaining request TTL | One submitted answer, written with `SET NX` and consumed by compare-and-delete | Implemented (T-117, T-130) |

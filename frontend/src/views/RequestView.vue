@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from "vue";
 import { useRoute } from "vue-router";
 import AppAlert from "@/components/AppAlert.vue";
 import AppButton from "@/components/AppButton.vue";
-import { ttlLabel } from "@/lib/format";
+import { sizeLabel, ttlLabel } from "@/lib/format";
+import { publicConfig } from "@/lib/config";
 import {
   ApiError,
   errorMessage,
@@ -17,6 +18,16 @@ const key = () => String(route.params.key ?? "");
 const phase = ref<"loading" | "ready" | "sent" | "gone" | "taken" | "error">("loading");
 const preview = ref<RequestPreview | null>(null);
 const secret = ref("");
+const maxBytes = ref(0);
+const answerBytes = computed(() => new TextEncoder().encode(secret.value).length);
+const overLimit = computed(() => maxBytes.value > 0 && answerBytes.value > maxBytes.value);
+// Only reference ids that are actually rendered: the byte meter is conditional
+// on config resolving, and a dangling describedby is an axe violation.
+const answerDescribedBy = computed(() => [
+  error.value ? "request-secret-error" : null,
+  "request-secret-help",
+  maxBytes.value > 0 ? "request-secret-limit" : null,
+].filter(Boolean).join(" "));
 const error = ref("");
 const submitting = ref(false);
 const sentHeading = ref<HTMLHeadingElement | null>(null);
@@ -25,7 +36,10 @@ const takenHeading = ref<HTMLHeadingElement | null>(null);
 const errorHeading = ref<HTMLHeadingElement | null>(null);
 let peekController: AbortController | undefined;
 
-async function focusHeading(target: Ref<HTMLHeadingElement | null>) {
+// Terminal states own the tab title as well as focus, with the same suffix as
+// router.ts (WCAG 2.4.2). The default "Send a secret" title stays for the form.
+async function focusHeading(target: Ref<HTMLHeadingElement | null>, title: string) {
+  document.title = `${title} · OneShotLink`;
   await nextTick();
   target.value?.focus();
 }
@@ -41,23 +55,33 @@ async function load() {
     preview.value = await getRequest(key(), peekController.signal);
     if (peekController.signal.aborted) return;
     phase.value = preview.value.fulfilled ? "taken" : "ready";
-    if (phase.value === "taken") await focusHeading(takenHeading);
+    if (phase.value === "taken") await focusHeading(takenHeading, "Request already answered");
   } catch (cause) {
     if (peekController?.signal.aborted) return;
     if (cause instanceof ApiError && cause.status === 404) {
       phase.value = "gone";
-      await focusHeading(goneHeading);
+      await focusHeading(goneHeading, "Request closed");
     } else {
       // A transport/500/429 failure must not render "Send a secret to " with a
       // blank label. Show a recoverable terminal panel instead.
       error.value = errorMessage(cause);
       phase.value = "error";
-      await focusHeading(errorHeading);
+      await focusHeading(errorHeading, "Request could not be loaded");
     }
   }
 }
 
-onMounted(load);
+onMounted(async () => {
+  void load();
+  // Size guidance is optional: if config is unreachable, submit still works
+  // and the server enforces its own ceiling with a typed 413.
+  try {
+    const config = await publicConfig();
+    maxBytes.value = config.max_secret_bytes;
+  } catch {
+    maxBytes.value = 0;
+  }
+});
 
 // The router reuses this component across /request/:key navigations. Without a
 // watch a second link inherits the previous key's terminal phase and answer.
@@ -86,17 +110,17 @@ async function submit() {
     await respondToRequest(key(), secret.value);
     secret.value = "";
     phase.value = "sent";
-    await focusHeading(sentHeading);
+    await focusHeading(sentHeading, "Secret sent");
   } catch (cause) {
     if (cause instanceof ApiError && cause.status === 409) {
       secret.value = "";
       phase.value = "taken";
-      await focusHeading(takenHeading);
+      await focusHeading(takenHeading, "Request already answered");
     } else if (cause instanceof ApiError && cause.status === 404) {
       // The answer is a secret; do not keep it in memory once the form is gone.
       secret.value = "";
       phase.value = "gone";
-      await focusHeading(goneHeading);
+      await focusHeading(goneHeading, "Request closed");
     } else error.value = errorMessage(cause);
   } finally {
     submitting.value = false;
@@ -137,9 +161,7 @@ async function submit() {
           The recipient can open it once. It has been deleted from the server after that view,
           so keep a copy if you need one.
         </p>
-        <RouterLink to="/" class="inline-block text-sm font-semibold text-accent hover:underline">
-          Share a secret of your own
-        </RouterLink>
+        <RouterLink to="/" class="ots-link">Share a secret of your own</RouterLink>
       </div>
     </section>
 
@@ -180,11 +202,15 @@ async function submit() {
                 autocomplete="off"
                 class="ots-inset w-full resize-y p-3 font-mono text-sm text-text"
                 placeholder="Paste the value you want to send…"
-                :aria-describedby="error ? 'request-secret-help request-secret-error' : 'request-secret-help'"
+                :aria-describedby="answerDescribedBy"
               />
               <p id="request-secret-help" class="text-xs text-muted">Never put secrets in the URL or in an email.</p>
+              <p id="request-secret-limit" v-if="maxBytes > 0" class="flex flex-wrap justify-between gap-2 text-xs text-muted" role="status">
+                <span>{{ answerBytes }} / {{ sizeLabel(maxBytes) }}</span>
+                <span v-if="overLimit" class="font-semibold text-danger">Too long — shorten the answer.</span>
+              </p>
             </div>
-            <AppButton type="submit" :loading="submitting">
+            <AppButton type="submit" :loading="submitting" :disabled="overLimit">
               {{ submitting ? "Sending…" : "Send secret" }}
             </AppButton>
           </form>
